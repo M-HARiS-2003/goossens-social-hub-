@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+:root {
+  --graphite: #0e0f12;
+  --slate-ink: #14161f;
+  --muted: #6b7280;
+  --canvas: #fafafa;
+  --warm-canvas: #f5f5f4;
+  --surface: #ffffff;
+  --border: #e5e7eb;
+  --orange: #d94e00;
+  --orange-hover: #bf4300;
+  --teal: #069991;
+}
+
+body {
+  background-color: var(--canvas);
+  color: var(--slate-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

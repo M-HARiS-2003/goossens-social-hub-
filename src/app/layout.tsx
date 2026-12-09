@@ -1,0 +1,30 @@
+import type { Metadata } from 'next';
+import { Plus_Jakarta_Sans } from 'next/font/google';
+import './globals.css';
+
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  display: 'swap',
+});
+
+export const metadata: Metadata = {
+  title: 'Goossens Heftrucks — Social Hub',
+  description:
+    'Centraal publicatieplatform voor LinkedIn, Facebook en Instagram — Goossens Heftrucks BV, Lochristi.',
+  icons: {
+    icon: '/brand/goossens-icon.jpg',
+  },
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="nl-BE">
+      <body className={plusJakarta.className}>{children}</body>
+    </html>
+  );
+}
