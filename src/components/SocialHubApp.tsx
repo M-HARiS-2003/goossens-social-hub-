@@ -35,7 +35,7 @@ export function SocialHubApp() {
 
   // Supabase-backed state
   const [mediaItems, setMediaItems] = useState<LocalMediaItem[]>([]);
-  const [selectedMedia, setSelectedMedia] = useState<LocalMediaItem | null>(null);
+  const [selectedMedia, setSelectedMedia] = useState<LocalMediaItem[]>([]);
   const [posts, setPosts] = useState<LocalScheduledPost[]>([]);
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState<LocalScheduledPost | null>(null);
@@ -178,7 +178,7 @@ export function SocialHubApp() {
   async function handleDeleteMedia(id: string) {
     const prevItems = mediaItems;
     setMediaItems((cur) => cur.filter((m) => m.id !== id));
-    if (selectedMedia?.id === id) setSelectedMedia(null);
+    setSelectedMedia((cur) => cur.filter((m) => m.id !== id));
 
     try {
       const res = await fetch(`/api/media?id=${encodeURIComponent(id)}`, {
@@ -198,13 +198,16 @@ export function SocialHubApp() {
     post: LocalScheduledPost,
     mode: 'draft' | 'schedule' | 'now'
   ): Promise<boolean> {
-    const mediaType: 'none' | 'image' | 'carousel' | 'video' | 'document' = !selectedMedia
-      ? 'none'
-      : selectedMedia.mediaType === 'video'
-      ? 'video'
-      : selectedMedia.mediaType === 'document'
-      ? 'document'
-      : 'image';
+    const mediaType: 'none' | 'image' | 'carousel' | 'video' | 'document' =
+      selectedMedia.length === 0
+        ? 'none'
+        : selectedMedia[0].mediaType === 'video'
+        ? 'video'
+        : selectedMedia[0].mediaType === 'document'
+        ? 'document'
+        : selectedMedia.length > 1
+        ? 'carousel'
+        : 'image';
 
     try {
       const res = await fetch('/api/posts', {
@@ -324,8 +327,10 @@ export function SocialHubApp() {
 
   function handleEditDraft(post: LocalScheduledPost) {
     if (post.mediaUrls && post.mediaUrls.length > 0) {
-      const matched = mediaItems.find((m) => m.publicUrl === post.mediaUrls?.[0]);
-      if (matched) setSelectedMedia(matched);
+      const matched = post.mediaUrls
+        .map((url) => mediaItems.find((m) => m.publicUrl === url))
+        .filter((m): m is LocalMediaItem => Boolean(m));
+      if (matched.length > 0) setSelectedMedia(matched);
     }
     setEditingDraft(post);
     setActiveView('compose');
@@ -402,7 +407,17 @@ export function SocialHubApp() {
             onUploadFiles={(files) => void handleUploadMediaFiles(files)}
             onDeleteItem={(id) => void handleDeleteMedia(id)}
             onUseItem={(item) => {
-              setSelectedMedia(item);
+              if (item.mediaType === 'image') {
+                setSelectedMedia((prev) => {
+                  const images = prev.filter((m) => m.mediaType === 'image');
+                  if (images.some((m) => m.id === item.id) || images.length >= 10) {
+                    return images;
+                  }
+                  return [...images, item];
+                });
+              } else {
+                setSelectedMedia([item]);
+              }
               setActiveView('compose');
             }}
           />

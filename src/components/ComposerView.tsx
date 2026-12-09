@@ -1,7 +1,19 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { FileText, Film, Image as ImageIcon, Sparkles, Upload } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  Film,
+  Image as ImageIcon,
+  Plus,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import { COPY, type Locale, type LocalMediaItem, type LocalScheduledPost } from '@/lib/i18n';
 import type {
   FacebookPostType,
@@ -13,10 +25,10 @@ import type {
 
 interface ComposerViewProps {
   locale: Locale;
-  selectedMedia: LocalMediaItem | null;
+  selectedMedia: LocalMediaItem[];
   initialDraft?: LocalScheduledPost | null;
   onClearDraft?: () => void;
-  onSelectMedia: (item: LocalMediaItem | null) => void;
+  onSelectMedia: (items: LocalMediaItem[]) => void;
   onUploadSingleFile: (file: File) => Promise<LocalMediaItem | null>;
   onGoToMedia: () => void;
   onSavePost: (post: LocalScheduledPost, mode: 'draft' | 'schedule' | 'now') => Promise<boolean>;
@@ -31,13 +43,15 @@ interface PlatformDraftState {
   altText: string;
 }
 
+const MAX_CAROUSEL_SLIDES = 10;
+
 const POST_TYPE_OPTIONS: Record<
   Platform,
   Array<{ value: PlatformPostType; nl: string; en: string }>
 > = {
   linkedin: [
     { value: 'standard', nl: 'Standaard bericht', en: 'Standard Post' },
-    { value: 'document', nl: 'PDF Carrousel', en: 'PDF Carousel' },
+    { value: 'document', nl: 'Document (PDF)', en: 'Document (PDF)' },
     { value: 'video', nl: 'Video', en: 'Video' },
   ],
   facebook: [
@@ -85,6 +99,7 @@ export function ComposerView({
   const [aiUsageLabel, setAiUsageLabel] = useState<string | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
   const [drafts, setDrafts] = useState<Record<Platform, PlatformDraftState>>({
@@ -136,6 +151,12 @@ export function ComposerView({
     onClearDraft?.();
   }, [initialDraft, onClearDraft]);
 
+  useEffect(() => {
+    if (previewSlideIdx >= selectedMedia.length) {
+      setPreviewSlideIdx(Math.max(0, selectedMedia.length - 1));
+    }
+  }, [selectedMedia.length, previewSlideIdx]);
+
   function updateDraft(plat: Platform, patch: Partial<PlatformDraftState>) {
     setDrafts((prev) => ({
       ...prev,
@@ -145,19 +166,53 @@ export function ComposerView({
 
   async function handleFileChosen(files: FileList | null) {
     if (!files || files.length === 0) return;
-    const file = files[0];
+    const chosen = Array.from(files);
+
     setUploadingMedia(true);
     try {
-      const uploaded = await onUploadSingleFile(file);
-      if (!uploaded) return;
-      onSelectMedia(uploaded);
+      let currentImages = selectedMedia.filter((m) => m.mediaType === 'image');
 
-      if (uploaded.mediaType === 'video') {
-        updateDraft('linkedin', { postType: 'video' });
-        updateDraft('facebook', { postType: 'reel' });
-        updateDraft('instagram', { postType: 'reel' });
-      } else if (uploaded.mediaType === 'document') {
-        updateDraft('linkedin', { postType: 'document' });
+      for (const file of chosen) {
+        const isVideo = file.type.startsWith('video/');
+        const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+        if (!isVideo && !isPdf && currentImages.length >= MAX_CAROUSEL_SLIDES) {
+          onToast(
+            locale === 'nl'
+              ? `Maximaal ${MAX_CAROUSEL_SLIDES} slides per carrousel.`
+              : `Maximum ${MAX_CAROUSEL_SLIDES} slides per carousel.`
+          );
+          break;
+        }
+
+        const uploaded = await onUploadSingleFile(file);
+        if (!uploaded) continue;
+
+        if (uploaded.mediaType === 'video') {
+          onSelectMedia([uploaded]);
+          updateDraft('linkedin', { postType: 'video' });
+          updateDraft('facebook', { postType: 'reel' });
+          updateDraft('instagram', { postType: 'reel' });
+          setPreviewSlideIdx(0);
+          return;
+        }
+
+        if (uploaded.mediaType === 'document') {
+          onSelectMedia([uploaded]);
+          updateDraft('linkedin', { postType: 'document' });
+          setPreviewSlideIdx(0);
+          return;
+        }
+
+        currentImages = [...currentImages, uploaded];
+      }
+
+      if (currentImages.length > 0) {
+        onSelectMedia(currentImages);
+        if (currentImages.length >= 2) {
+          updateDraft('instagram', { postType: 'carousel' });
+          updateDraft('facebook', { postType: 'album' });
+        }
       }
     } finally {
       setUploadingMedia(false);
@@ -165,10 +220,28 @@ export function ComposerView({
     }
   }
 
+  function removeSlide(id: string) {
+    onSelectMedia(selectedMedia.filter((m) => m.id !== id));
+  }
+
+  function moveSlide(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    if (target < 0 || target >= selectedMedia.length) return;
+    const next = [...selectedMedia];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    onSelectMedia(next);
+    setPreviewSlideIdx(target);
+  }
+
   async function handleGenerateAiDraft() {
     const spec = aiSpec.trim();
     if (!spec) {
-      onToast(locale === 'nl' ? 'Vul eerst een korte machinespecificatie in.' : 'Enter a short machine spec first.');
+      onToast(
+        locale === 'nl'
+          ? 'Vul eerst een korte machinespecificatie in.'
+          : 'Enter a short machine spec first.'
+      );
       return;
     }
 
@@ -240,8 +313,37 @@ export function ComposerView({
       return;
     }
 
-    if (mode !== 'draft' && drafts.instagram.enabled && !selectedMedia) {
+    if (mode !== 'draft' && drafts.instagram.enabled && selectedMedia.length === 0) {
       onToast(t.igWarn);
+      return;
+    }
+
+    const imageSlides = selectedMedia.filter((m) => m.mediaType === 'image');
+    if (
+      mode !== 'draft' &&
+      drafts.instagram.enabled &&
+      drafts.instagram.postType === 'carousel' &&
+      imageSlides.length < 2
+    ) {
+      onToast(
+        locale === 'nl'
+          ? 'Instagram Carrousel vereist minstens 2 foto’s.'
+          : 'Instagram Carousel requires at least 2 photos.'
+      );
+      return;
+    }
+
+    if (
+      mode !== 'draft' &&
+      drafts.facebook.enabled &&
+      drafts.facebook.postType === 'album' &&
+      imageSlides.length < 2
+    ) {
+      onToast(
+        locale === 'nl'
+          ? 'Facebook Foto-album vereist minstens 2 foto’s.'
+          : 'Facebook Photo Album requires at least 2 photos.'
+      );
       return;
     }
 
@@ -252,13 +354,29 @@ export function ComposerView({
         ? new Date().toISOString()
         : null;
 
+    const mediaUrls = selectedMedia
+      .map((m) => m.publicUrl)
+      .filter((u): u is string => Boolean(u));
+
+    const mediaLabel =
+      selectedMedia.length === 0
+        ? locale === 'nl'
+          ? 'Alleen tekst'
+          : 'Text only'
+        : selectedMedia.length > 1
+        ? `${selectedMedia.length} slides`
+        : selectedMedia[0].filename;
+
     const newPost: LocalScheduledPost = {
       id: `post_${Date.now()}`,
-      title: selectedMedia?.machineRef || drafts[activeTab].caption.slice(0, 48) || 'Goossens bericht',
+      title:
+        selectedMedia[0]?.machineRef ||
+        drafts[activeTab].caption.slice(0, 48) ||
+        'Goossens bericht',
       scheduledAt,
       status: mode === 'draft' ? 'draft' : mode === 'now' ? 'published' : 'scheduled',
-      mediaLabel: selectedMedia ? selectedMedia.filename : locale === 'nl' ? 'Alleen tekst' : 'Text only',
-      mediaUrls: selectedMedia?.publicUrl ? [selectedMedia.publicUrl] : [],
+      mediaLabel,
+      mediaUrls,
       createdAt: new Date().toISOString(),
       platforms: enabledPlatforms.map((p) => ({
         platform: p,
@@ -278,7 +396,7 @@ export function ComposerView({
           facebook: { ...prev.facebook, caption: '' },
           instagram: { ...prev.instagram, caption: '', altText: '' },
         }));
-        onSelectMedia(null);
+        onSelectMedia([]);
       }
     } finally {
       setSubmitting(false);
@@ -286,13 +404,27 @@ export function ComposerView({
   }
 
   const activeDraft = drafts[activeTab];
+  const currentPreviewMedia = selectedMedia[previewSlideIdx] || null;
   const isVerticalPreview =
-    selectedMedia?.mediaType === 'video' ||
+    currentPreviewMedia?.mediaType === 'video' ||
     activeDraft.postType === 'reel' ||
     activeDraft.postType === 'story';
 
   const currentTypeLabel =
     POST_TYPE_OPTIONS[activeTab].find((o) => o.value === activeDraft.postType)?.[locale] || '';
+
+  const isMultiImageMode =
+    (drafts.instagram.enabled && drafts.instagram.postType === 'carousel') ||
+    (drafts.facebook.enabled && drafts.facebook.postType === 'album');
+
+  const canAddMoreSlides =
+    selectedMedia.length > 0 &&
+    selectedMedia.every((m) => m.mediaType === 'image') &&
+    selectedMedia.length < MAX_CAROUSEL_SLIDES;
+
+  const needsMoreSlidesForCarousel =
+    isMultiImageMode &&
+    selectedMedia.filter((m) => m.mediaType === 'image').length < 2;
 
   return (
     <div>
@@ -309,10 +441,17 @@ export function ComposerView({
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)] gap-6 items-start">
         {/* Left Column: Composer */}
         <div className="flex flex-col gap-5">
-          {/* Step 1: Media */}
+          {/* Step 1: Media & Multi-Slide Carousel Strip */}
           <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-xs">
             <div className="flex items-center justify-between gap-2 mb-3">
-              <h2 className="text-sm font-semibold text-[#14161F]">{t.mediaTitle}</h2>
+              <h2 className="text-sm font-semibold text-[#14161F]">
+                {t.mediaTitle}
+                {selectedMedia.length > 1 && (
+                  <span className="ml-2 text-xs font-semibold text-[#D94E00] tabular-nums">
+                    ({selectedMedia.length} / {MAX_CAROUSEL_SLIDES})
+                  </span>
+                )}
+              </h2>
               <button
                 type="button"
                 onClick={onGoToMedia}
@@ -325,12 +464,13 @@ export function ComposerView({
             <input
               ref={fileInputRef}
               type="file"
+              multiple
               accept="image/*,video/mp4,video/quicktime,application/pdf"
               className="hidden"
-              onChange={(e) => handleFileChosen(e.target.files)}
+              onChange={(e) => void handleFileChosen(e.target.files)}
             />
 
-            {!selectedMedia ? (
+            {selectedMedia.length === 0 ? (
               <button
                 type="button"
                 disabled={uploadingMedia}
@@ -357,47 +497,133 @@ export function ComposerView({
                     ? locale === 'nl'
                       ? 'Bezig met uploaden naar Supabase...'
                       : 'Uploading to Supabase Storage...'
+                    : isMultiImageMode
+                    ? locale === 'nl'
+                      ? 'Selecteer meerdere foto’s tegelijk (of sleep ze hierheen) voor je carrousel'
+                      : 'Select multiple photos at once (or drag & drop) for your carousel'
                     : t.mediaDrop}
                 </span>
               </button>
             ) : (
-              <div className="flex items-center gap-3 p-3 rounded-lg border border-gray-200 bg-[#F5F5F4]">
-                <div className="h-14 w-16 rounded-md bg-[#0E0F12] text-white flex items-center justify-center overflow-hidden shrink-0">
-                  {selectedMedia.mediaType === 'image' && selectedMedia.previewUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={selectedMedia.previewUrl}
-                      alt={selectedMedia.filename}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : selectedMedia.mediaType === 'video' ? (
-                    <Film className="h-5 w-5 text-orange-400" />
-                  ) : selectedMedia.mediaType === 'document' ? (
-                    <FileText className="h-5 w-5 text-orange-400" />
-                  ) : (
-                    <ImageIcon className="h-5 w-5 text-orange-400" />
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  void handleFileChosen(e.dataTransfer.files);
+                }}
+                className={`rounded-lg border p-3 transition-colors ${
+                  isDragging ? 'border-[#D94E00] bg-[#FFF3EC]' : 'border-gray-200 bg-[#F5F5F4]'
+                }`}
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                  {selectedMedia.map((item, idx) => (
+                    <div
+                      key={item.id}
+                      onClick={() => setPreviewSlideIdx(idx)}
+                      className={`group relative rounded-lg border bg-white overflow-hidden cursor-pointer ${
+                        previewSlideIdx === idx ? 'border-[#D94E00] ring-1 ring-[#D94E00]' : 'border-gray-200'
+                      }`}
+                    >
+                      <div className="h-24 bg-[#0E0F12] flex items-center justify-center overflow-hidden">
+                        {item.mediaType === 'image' && item.previewUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.previewUrl}
+                            alt={item.filename}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : item.mediaType === 'video' ? (
+                          <Film className="h-6 w-6 text-orange-400" />
+                        ) : item.mediaType === 'document' ? (
+                          <FileText className="h-6 w-6 text-orange-400" />
+                        ) : (
+                          <ImageIcon className="h-6 w-6 text-orange-400" />
+                        )}
+                      </div>
+
+                      <span className="absolute top-1.5 left-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/75 text-white tabular-nums">
+                        {idx + 1}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeSlide(item.id);
+                        }}
+                        aria-label="Remove slide"
+                        className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-red-600 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+
+                      <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[11px] text-gray-600">
+                        <span className="truncate font-medium">{item.filename}</span>
+                        {selectedMedia.length > 1 && (
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveSlide(idx, -1);
+                              }}
+                              aria-label="Move slide left"
+                              className="p-0.5 rounded hover:bg-gray-100 disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowLeft className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === selectedMedia.length - 1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveSlide(idx, 1);
+                              }}
+                              aria-label="Move slide right"
+                              className="p-0.5 rounded hover:bg-gray-100 disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowRight className="h-3 w-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+
+                  {canAddMoreSlides && (
+                    <button
+                      type="button"
+                      disabled={uploadingMedia}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="min-h-[122px] rounded-lg border border-dashed border-gray-300 bg-white hover:border-[#D94E00] hover:bg-[#FFF3EC] flex flex-col items-center justify-center gap-1.5 p-2 text-center cursor-pointer transition-colors disabled:opacity-60"
+                    >
+                      <Plus className="h-5 w-5 text-[#D94E00]" />
+                      <span className="text-xs font-semibold text-[#14161F]">
+                        {uploadingMedia
+                          ? locale === 'nl'
+                            ? 'Uploaden...'
+                            : 'Uploading...'
+                          : locale === 'nl'
+                          ? `Slide toevoegen`
+                          : `Add slide`}
+                      </span>
+                      <span className="text-[11px] text-gray-500 tabular-nums">
+                        {selectedMedia.length} / {MAX_CAROUSEL_SLIDES}
+                      </span>
+                    </button>
                   )}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-[#14161F] truncate">
-                    {selectedMedia.filename}
-                  </div>
-                  <div className="text-xs text-gray-500">
-                    {selectedMedia.mimeType} · {selectedMedia.sizeLabel}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onSelectMedia(null)}
-                  className="text-xs font-semibold text-gray-600 hover:text-red-700 px-2.5 py-1.5 cursor-pointer"
-                >
-                  {t.mediaRemove}
-                </button>
               </div>
             )}
           </div>
 
-          {/* Collapsible AI Helper (keeps button count low) */}
+          {/* Collapsible AI Helper */}
           <details className="bg-[#F5F5F4] border border-gray-200 rounded-xl px-4 py-3">
             <summary className="flex items-center justify-between cursor-pointer list-none text-sm font-semibold text-[#14161F]">
               <span className="inline-flex items-center gap-2">
@@ -464,7 +690,6 @@ export function ComposerView({
             </div>
 
             <div className="p-5 space-y-4">
-              {/* Post Type Select (compact, zero button clutter) */}
               <div>
                 <label
                   htmlFor={`type-${activeTab}`}
@@ -488,7 +713,6 @@ export function ComposerView({
                 </select>
               </div>
 
-              {/* Caption */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label
@@ -517,7 +741,6 @@ export function ComposerView({
                 </div>
               </div>
 
-              {/* Platform-Specific Extra Field */}
               {activeTab === 'instagram' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -570,14 +793,21 @@ export function ComposerView({
               )}
 
               {/* Compatibility Notices */}
-              {drafts.instagram.enabled && !selectedMedia && (
+              {drafts.instagram.enabled && selectedMedia.length === 0 && (
                 <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
                   {t.igWarn}
                 </div>
               )}
+              {needsMoreSlidesForCarousel && selectedMedia.length > 0 && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  {locale === 'nl'
+                    ? 'Carrousel / Foto-album vereist minstens 2 foto’s. Klik op "Slide toevoegen" hierboven om extra slides bij te voegen.'
+                    : 'Carousel / Photo Album requires at least 2 photos. Click "Add slide" above to add more slides.'}
+                </div>
+              )}
               {drafts.linkedin.enabled &&
                 drafts.linkedin.postType === 'document' &&
-                selectedMedia?.mediaType !== 'document' && (
+                selectedMedia[0]?.mediaType !== 'document' && (
                   <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
                     {t.liPdfWarn}
                   </div>
@@ -585,7 +815,7 @@ export function ComposerView({
             </div>
           </div>
 
-          {/* Step 3: Schedule & Submit Bar (only 2 action buttons + mode toggle) */}
+          {/* Step 3: Schedule & Submit Bar */}
           <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <div className="inline-flex bg-[#F5F5F4] border border-gray-200 rounded-lg p-1">
@@ -635,7 +865,7 @@ export function ComposerView({
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => handleSubmit('draft')}
+                onClick={() => void handleSubmit('draft')}
                 className="min-h-[44px] px-4 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-sm font-semibold text-[#14161F] cursor-pointer"
               >
                 {t.saveDraft}
@@ -643,7 +873,7 @@ export function ComposerView({
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => handleSubmit(pubMode)}
+                onClick={() => void handleSubmit(pubMode)}
                 className="min-h-[44px] px-5 rounded-lg bg-[#D94E00] hover:bg-[#BF4300] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
                 {pubMode === 'now' ? t.submitNow : t.submitSchedule}
@@ -652,7 +882,7 @@ export function ComposerView({
           </div>
         </div>
 
-        {/* Right Column: Live Branded Preview */}
+        {/* Right Column: Live Branded Carousel / Post Preview */}
         <aside className="lg:sticky lg:top-6 bg-white border border-gray-200 rounded-xl p-5 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-semibold text-[#14161F]">
@@ -660,6 +890,7 @@ export function ComposerView({
             </h2>
             <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#F5F5F4] border border-gray-200 text-gray-700">
               {currentTypeLabel}
+              {selectedMedia.length > 1 ? ` · ${selectedMedia.length} slides` : ''}
             </span>
           </div>
 
@@ -677,30 +908,71 @@ export function ComposerView({
               </div>
             </div>
 
-            {selectedMedia && (
+            {currentPreviewMedia && (
               <div
-                className={`bg-[#0E0F12] text-white flex items-center justify-center overflow-hidden ${
+                className={`relative bg-[#0E0F12] text-white flex items-center justify-center overflow-hidden ${
                   isVerticalPreview ? 'aspect-[9/12] max-h-[340px] w-full' : 'aspect-[4/3] w-full'
                 }`}
               >
-                {selectedMedia.mediaType === 'image' && selectedMedia.previewUrl ? (
+                {currentPreviewMedia.mediaType === 'image' && currentPreviewMedia.previewUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={selectedMedia.previewUrl}
-                    alt={selectedMedia.filename}
+                    src={currentPreviewMedia.previewUrl}
+                    alt={currentPreviewMedia.filename}
                     className="h-full w-full object-cover"
                   />
-                ) : selectedMedia.mediaType === 'video' && selectedMedia.previewUrl ? (
+                ) : currentPreviewMedia.mediaType === 'video' && currentPreviewMedia.previewUrl ? (
                   <video
-                    src={selectedMedia.previewUrl}
+                    src={currentPreviewMedia.previewUrl}
                     controls
                     className="h-full w-full object-contain"
                   />
                 ) : (
                   <div className="p-6 text-center">
                     <FileText className="h-8 w-8 text-[#D94E00] mx-auto mb-2" />
-                    <div className="text-sm font-semibold">{selectedMedia.filename}</div>
+                    <div className="text-sm font-semibold">{currentPreviewMedia.filename}</div>
                   </div>
+                )}
+
+                {selectedMedia.length > 1 && (
+                  <>
+                    <span className="absolute top-2.5 right-2.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-black/70 text-white tabular-nums">
+                      {previewSlideIdx + 1} / {selectedMedia.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewSlideIdx((i) => Math.max(0, i - 1))}
+                      disabled={previewSlideIdx === 0}
+                      aria-label="Previous slide"
+                      className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 disabled:opacity-30 cursor-pointer"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewSlideIdx((i) => Math.min(selectedMedia.length - 1, i + 1))
+                      }
+                      disabled={previewSlideIdx === selectedMedia.length - 1}
+                      aria-label="Next slide"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 disabled:opacity-30 cursor-pointer"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                    <div className="absolute bottom-2.5 left-0 right-0 flex justify-center gap-1.5">
+                      {selectedMedia.map((m, idx) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setPreviewSlideIdx(idx)}
+                          aria-label={`Slide ${idx + 1}`}
+                          className={`h-2 w-2 rounded-full cursor-pointer ${
+                            idx === previewSlideIdx ? 'bg-[#D94E00]' : 'bg-white/60'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </>
                 )}
               </div>
             )}
