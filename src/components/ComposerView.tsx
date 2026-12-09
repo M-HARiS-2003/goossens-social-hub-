@@ -23,6 +23,7 @@ import type {
   Platform,
   PlatformPostType,
 } from '@/lib/publishers/types';
+import { PlatformIcon } from './PlatformIcon';
 
 export interface PlatformSlide extends LocalMediaItem {
   altText: string;
@@ -111,7 +112,7 @@ function inferPostTypeFromMedia(plat: Platform, media: PlatformSlide[]): Platfor
 
 function getAcceptForScope(scope: ComposerScope, postType?: PlatformPostType): string {
   if (scope === 'shared') {
-    return 'image/*,video/mp4,video/quicktime,application/pdf,.pdf';
+    return 'image/*,video/mp4,video/quicktime';
   }
   if (scope === 'linkedin' && postType === 'document') return 'application/pdf,.pdf';
   if (postType === 'video' || postType === 'reel') return 'video/mp4,video/quicktime';
@@ -125,7 +126,7 @@ function getAcceptForScope(scope: ComposerScope, postType?: PlatformPostType): s
 }
 
 function isMultiAllowed(scope: ComposerScope, postType?: PlatformPostType): boolean {
-  if (scope === 'shared') return true;
+  if (scope === 'shared') return false;
   return (
     (scope === 'instagram' && postType === 'carousel') ||
     (scope === 'facebook' && postType === 'album') ||
@@ -276,26 +277,24 @@ export function ComposerView({
     const slide: PlatformSlide = { ...item, altText: '' };
 
     if (scope === 'shared') {
-      setShared((prev) => {
-        let nextMedia: PlatformSlide[];
-        if (item.mediaType === 'video' || item.mediaType === 'document') {
-          nextMedia = [slide];
-        } else {
-          const imgs = prev.media.filter((m) => m.mediaType === 'image');
-          nextMedia =
-            imgs.some((m) => m.id === item.id) || imgs.length >= MAX_CAROUSEL_SLIDES
-              ? imgs
-              : [...imgs, slide];
-        }
-        return {
+      if (item.mediaType === 'document') {
+        setOverrides((prev) => ({
           ...prev,
-          media: nextMedia,
-          documentTitle:
-            item.mediaType === 'document' && !prev.documentTitle
-              ? item.machineRef
-              : prev.documentTitle,
-        };
-      });
+          linkedin: {
+            ...(prev.linkedin || resolvePlatform('linkedin')),
+            postType: 'document',
+            media: [slide],
+            documentTitle: item.machineRef,
+          },
+        }));
+        setActiveScope('linkedin');
+        onConsumePendingMedia?.();
+        return;
+      }
+      setShared((prev) => ({
+        ...prev,
+        media: [slide],
+      }));
     } else {
       setOverrides((prev) => {
         const base = prev[scope] || resolvePlatform(scope);
@@ -385,6 +384,15 @@ export function ComposerView({
         const isVideo = file.type.startsWith('video/');
         const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
+        if (scope === 'shared' && isPdf) {
+          onToast(
+            locale === 'nl'
+              ? 'PDF-documenten worden enkel op LinkedIn ondersteund. Open het LinkedIn-tabblad voor Document (PDF).'
+              : 'PDF documents are only supported on LinkedIn. Open the LinkedIn tab and select Document (PDF).'
+          );
+          continue;
+        }
+
         if (scope !== 'shared' && targetState) {
           if (scope === 'linkedin' && targetState.postType === 'document' && !isPdf) {
             onToast(
@@ -457,7 +465,11 @@ export function ComposerView({
 
         if (allowMultiple) {
           currentImages = [...currentImages, slide];
-        } else if (scope !== 'shared') {
+        } else if (scope === 'shared') {
+          setShared((prev) => ({ ...prev, media: [slide] }));
+          setSlideIdxByScope((prev) => ({ ...prev, shared: 0 }));
+          return;
+        } else {
           updateOverride(scope, (cur) => ({ ...cur, media: [slide] }));
           setSlideIdxByScope((prev) => ({ ...prev, [scope]: 0 }));
           return;
@@ -811,8 +823,8 @@ export function ComposerView({
     }
     if (isSharedScope) {
       return locale === 'nl'
-        ? 'Sleep of kies foto’s (max 10), een MP4-video (tot 50 MB) of een PDF'
-        : 'Drop or select photos (up to 10), an MP4 video (up to 50 MB), or a PDF';
+        ? 'Sleep of kies 1 foto of 1 MP4-video (voor carrousel/PDF: open het kanaaltabblad hieronder)'
+        : 'Drop or select 1 photo or 1 MP4 video (for multi-slide carousel or PDF, open the channel tab below)';
     }
     if (activeScope === 'linkedin' && activePlatformState?.postType === 'document') {
       return locale === 'nl'
@@ -871,6 +883,7 @@ export function ComposerView({
                     }
                     className="h-4 w-4 accent-[#D94E00] cursor-pointer"
                   />
+                  <PlatformIcon platform={plat} size={18} />
                   <span>{label}</span>
                 </label>
               );
@@ -950,6 +963,7 @@ export function ComposerView({
                         : 'bg-white/70 border-gray-200 text-gray-700 hover:bg-white'
                     }`}
                   >
+                    <PlatformIcon platform={plat} size={15} />
                     <span>{label}</span>
                     {isCustom && (
                       <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#FFF3EC] text-[#D94E00]">
@@ -1390,8 +1404,11 @@ export function ComposerView({
         {/* Right Column: Live Preview */}
         <aside className="lg:sticky lg:top-6 bg-white border border-gray-200 rounded-xl p-5 shadow-xs">
           <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 className="text-sm font-semibold text-[#14161F]">
-              {t.previewTitle} {previewPlatform.charAt(0).toUpperCase() + previewPlatform.slice(1)}
+            <h2 className="text-sm font-semibold text-[#14161F] inline-flex items-center gap-2">
+              <PlatformIcon platform={previewPlatform} size={17} />
+              <span>
+                {t.previewTitle} {previewPlatform.charAt(0).toUpperCase() + previewPlatform.slice(1)}
+              </span>
             </h2>
             <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#F5F5F4] border border-gray-200 text-gray-700">
               {previewTypeLabel}

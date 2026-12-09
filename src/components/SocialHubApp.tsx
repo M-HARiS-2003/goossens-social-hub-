@@ -397,6 +397,27 @@ export function SocialHubApp() {
     }
   }
 
+  async function handleReschedulePost(id: string, scheduledAtIso: string) {
+    try {
+      const res = await fetch(`/api/posts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scheduledAt: scheduledAtIso }),
+      });
+      const data = await safeJson<{ post?: { id: string }; error?: string }>(res);
+      if (!res.ok || !data.post) {
+        showToast(data.error || data._rawError || 'Failed to update schedule.');
+        return;
+      }
+      await loadSupabaseData();
+      showToast(
+        locale === 'nl' ? 'Planningstijd bijgewerkt.' : 'Schedule time updated.'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Reschedule failed');
+    }
+  }
+
   async function handleDeletePost(id: string) {
     const prevPosts = posts;
     setPosts((cur) => cur.filter((p) => p.id !== id));
@@ -485,6 +506,7 @@ export function SocialHubApp() {
             dispatchingId={dispatchingId}
             onDeletePost={(id) => void handleDeletePost(id)}
             onDispatchPost={(id, onlyFailed) => void handleDispatchPost(id, onlyFailed)}
+            onReschedulePost={handleReschedulePost}
             onEditDraft={handleEditDraft}
           />
         )}

@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { dispatchPostRow, type SocialPostRow } from '@/lib/posts/dispatch';
 import { getSupabaseAdmin, isSupabaseConfigured } from '@/lib/supabase/server';
 
+export const dynamic = 'force-dynamic';
+
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
@@ -36,6 +38,66 @@ export async function POST(
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Dispatch failed' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!isSupabaseConfigured()) {
+    return NextResponse.json({ error: 'Supabase not configured.' }, { status: 503 });
+  }
+
+  const { id } = await context.params;
+  let scheduledAt = '';
+  try {
+    const body = (await request.json()) as { scheduledAt?: string };
+    scheduledAt = String(body?.scheduledAt || '').trim();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
+  }
+
+  if (!scheduledAt || Number.isNaN(Date.parse(scheduledAt))) {
+    return NextResponse.json({ error: 'Invalid scheduledAt timestamp.' }, { status: 400 });
+  }
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: existing, error: fetchErr } = await supabase
+      .from('social_posts')
+      .select('id, status')
+      .eq('id', id)
+      .single();
+
+    if (fetchErr || !existing) {
+      return NextResponse.json({ error: 'Post not found.' }, { status: 404 });
+    }
+
+    const nextStatus =
+      existing.status === 'published' ? 'published' : 'scheduled';
+
+    const { data: updated, error } = await supabase
+      .from('social_posts')
+      .update({
+        scheduled_at: scheduledAt,
+        status: nextStatus,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .select('*')
+      .single();
+
+    if (error || !updated) {
+      return NextResponse.json({ error: error?.message || 'Update failed.' }, { status: 500 });
+    }
+
+    return NextResponse.json({ post: updated });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Update failed' },
       { status: 500 }
     );
   }

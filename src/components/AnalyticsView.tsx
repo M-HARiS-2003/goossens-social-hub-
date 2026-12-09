@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Plug, RefreshCw } from 'lucide-react';
 import { COPY, type Locale } from '@/lib/i18n';
 import type { PostAnalyticsItem } from '@/lib/publishers/types';
+import { PlatformIcon } from './PlatformIcon';
 
 interface AnalyticsViewProps {
   locale: Locale;
@@ -183,7 +184,12 @@ export function AnalyticsView({
                       <td className="py-3.5 px-4 max-w-sm truncate font-medium text-[#14161F]">
                         {p.text || p.id}
                       </td>
-                      <td className="py-3.5 px-4 capitalize">{p.platform}</td>
+                      <td className="py-3.5 px-4 capitalize">
+                        <span className="inline-flex items-center gap-2">
+                          <PlatformIcon platform={p.platform} size={16} />
+                          <span>{p.platform}</span>
+                        </span>
+                      </td>
                       <td className="py-3.5 px-4 tabular-nums text-gray-600">
                         {p.dueAt ? p.dueAt.slice(0, 10) : '—'}
                       </td>
