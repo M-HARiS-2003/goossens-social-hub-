@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import type { Platform } from '@/lib/publishers/types';
 
 export function PlatformIcon({
@@ -11,9 +12,11 @@ export function PlatformIcon({
   size?: number;
   className?: string;
 }) {
+  const rawId = useId();
+  const gradId = `ig-grad-${rawId.replace(/:/g, '')}`;
   const key = platform.toLowerCase();
 
-  if (key === 'linkedin') {
+  if (key.includes('linkedin')) {
     return (
       <svg
         width={size}
@@ -35,7 +38,7 @@ export function PlatformIcon({
     );
   }
 
-  if (key === 'facebook') {
+  if (key.includes('facebook')) {
     return (
       <svg
         width={size}
@@ -54,7 +57,7 @@ export function PlatformIcon({
     );
   }
 
-  if (key === 'instagram') {
+  if (key.includes('instagram')) {
     return (
       <svg
         width={size}
@@ -65,13 +68,13 @@ export function PlatformIcon({
         className={className}
       >
         <defs>
-          <linearGradient id="igGrad" x1="2" y1="22" x2="22" y2="2" gradientUnits="userSpaceOnUse">
+          <linearGradient id={gradId} x1="2" y1="22" x2="22" y2="2" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#F58529" />
             <stop offset="50%" stopColor="#DD2A7B" />
             <stop offset="100%" stopColor="#515BD4" />
           </linearGradient>
         </defs>
-        <rect width="24" height="24" rx="5" fill="url(#igGrad)" />
+        <rect width="24" height="24" rx="5" fill={`url(#${gradId})`} />
         <rect x="6" y="6" width="12" height="12" rx="3.5" stroke="#FFFFFF" strokeWidth="1.8" />
         <circle cx="12" cy="12" r="2.8" stroke="#FFFFFF" strokeWidth="1.8" />
         <circle cx="15.8" cy="8.2" r="0.9" fill="#FFFFFF" />
