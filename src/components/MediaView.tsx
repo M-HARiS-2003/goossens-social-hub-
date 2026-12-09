@@ -28,7 +28,7 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 mb-6 border-b border-gray-200">
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#14161F]">{t.title}</h1>
           <p className="text-sm text-gray-500 mt-1">{t.subtitle}</p>
@@ -45,7 +45,7 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="min-h-[40px] px-4 rounded-lg bg-[#D94E00] hover:bg-[#BF4300] text-white text-sm font-semibold cursor-pointer"
+            className="min-h-[40px] px-4 rounded-xl bg-[#D94E00] hover:bg-[#BF4300] text-white text-sm font-semibold shadow-xs cursor-pointer transition-colors"
           >
             {t.uploadBtn}
           </button>
@@ -58,22 +58,22 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t.searchPlaceholder}
-          className="w-full max-w-md min-h-[42px] px-3.5 rounded-lg border border-gray-300 bg-white text-sm"
+          className="w-full max-w-md min-h-[42px] px-3.5 rounded-xl border border-black/[0.08] bg-white text-sm"
         />
       </div>
 
       {filtered.length === 0 ? (
-        <div className="bg-white border border-gray-200 rounded-xl p-10 text-center text-sm text-gray-500">
+        <div className="card-calm rounded-2xl p-10 text-center text-sm text-gray-500">
           {t.empty}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {filtered.map((item) => (
             <div
               key={item.id}
-              className="bg-white border border-gray-200 rounded-xl overflow-hidden flex flex-col justify-between shadow-xs"
+              className="card-calm rounded-2xl overflow-hidden flex flex-col justify-between hover:-translate-y-0.5 transition-all duration-200"
             >
-              <div className="h-40 bg-[#0E0F12] text-white flex items-center justify-center overflow-hidden">
+              <div className="h-44 bg-[#0E0F12] text-white flex items-center justify-center overflow-hidden">
                 {item.mediaType === 'image' && item.previewUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -82,11 +82,11 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
                     className="h-full w-full object-cover"
                   />
                 ) : item.mediaType === 'video' ? (
-                  <Film className="h-8 w-8 text-[#D94E00]" />
+                  <Film className="h-8 w-8 text-[#D94E00]" strokeWidth={1.5} />
                 ) : item.mediaType === 'document' ? (
-                  <FileText className="h-8 w-8 text-[#D94E00]" />
+                  <FileText className="h-8 w-8 text-[#D94E00]" strokeWidth={1.5} />
                 ) : (
-                  <ImageIcon className="h-8 w-8 text-[#D94E00]" />
+                  <ImageIcon className="h-8 w-8 text-[#D94E00]" strokeWidth={1.5} />
                 )}
               </div>
               <div className="p-4 flex flex-col gap-3">
@@ -102,7 +102,7 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
                   <button
                     type="button"
                     onClick={() => onUseItem(item)}
-                    className="min-h-[38px] flex-1 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-xs font-semibold text-[#14161F] cursor-pointer"
+                    className="min-h-[38px] flex-1 rounded-xl border border-black/[0.08] bg-[#F7F6F3] hover:bg-[#F3F2EE] text-xs font-semibold text-[#14161F] cursor-pointer transition-colors"
                   >
                     {t.useBtn}
                   </button>
@@ -110,9 +110,9 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
                     type="button"
                     onClick={() => onDeleteItem(item.id)}
                     aria-label="Delete"
-                    className="min-h-[38px] px-2.5 rounded-lg border border-gray-200 text-gray-400 hover:text-red-600 hover:border-red-200 cursor-pointer"
+                    className="min-h-[38px] px-2.5 rounded-xl border border-black/[0.07] text-gray-400 hover:text-red-600 hover:border-red-200 cursor-pointer transition-colors"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                   </button>
                 </div>
               </div>

@@ -1,16 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
+import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import {
+  COPY,
   type Locale,
   type LocalMediaItem,
   type LocalScheduledPost,
   type ViewId,
 } from '@/lib/i18n';
-import type { BufferChannelInfo, Platform, PostAnalyticsItem } from '@/lib/publishers/types';
+import type { BufferChannelInfo, PostAnalyticsItem } from '@/lib/publishers/types';
 import { AnalyticsView } from './AnalyticsView';
 import { BufferConnectorDrawer } from './BufferConnectorDrawer';
+import { CommandPalette } from './CommandPalette';
 import { type ComposerScope, ComposerView } from './ComposerView';
 import { MediaView } from './MediaView';
 import { PlanningView } from './PlanningView';
@@ -30,6 +33,10 @@ async function safeJson<T>(res: Response): Promise<T & { _rawError?: string }> {
 export function SocialHubApp() {
   const [locale, setLocale] = useState<Locale>('nl');
   const [activeView, setActiveView] = useState<ViewId>('compose');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [planningMode, setPlanningMode] = useState<'list' | 'calendar'>('list');
+  const [planningFilter, setPlanningFilter] = useState<'all' | 'scheduled' | 'draft'>('all');
   const [connectorOpen, setConnectorOpen] = useState(false);
 
   // Buffer status
@@ -451,91 +458,225 @@ export function SocialHubApp() {
     setPendingMediaAttachment(null);
   }, []);
 
-  return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[#FAFAFA] text-[#14161F]">
-      {/* Mobile Header */}
-      <header className="md:hidden bg-[#0E0F12] text-white px-4 py-3 flex items-center justify-between sticky top-0 z-30">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/brand/goossens-logo-white.png"
-          alt="Goossens Heftrucks"
-          className="h-7 w-auto object-contain"
-        />
-        <button
-          type="button"
-          onClick={() => setConnectorOpen(true)}
-          className="text-xs font-semibold px-2.5 py-1 rounded-md bg-[#1F232D] border border-[#2D3240]"
-        >
-          Buffer: {bufferConfigured ? 'OK' : 'Setup'}
-        </button>
-      </header>
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
+  const handleSelectNav = useCallback(
+    (
+      view: ViewId,
+      opts?: { planningMode?: 'list' | 'calendar'; planningFilter?: 'all' | 'scheduled' | 'draft' }
+    ) => {
+      setActiveView(view);
+      if (opts?.planningMode) setPlanningMode(opts.planningMode);
+      if (opts?.planningFilter) setPlanningFilter(opts.planningFilter);
+    },
+    []
+  );
+
+  const draftCount = useMemo(
+    () => posts.filter((p) => p.status === 'draft').length,
+    [posts]
+  );
+
+  const breadcrumbTitle = useMemo(() => {
+    const nav = COPY[locale].nav;
+    if (activeView === 'compose') return nav.compose;
+    if (activeView === 'media') return nav.media;
+    if (activeView === 'analytics') return nav.analytics;
+    if (planningMode === 'calendar') return `${nav.planning} · ${COPY[locale].planning.calendar}`;
+    if (planningFilter === 'draft') return `${nav.planning} · ${COPY[locale].planning.groups.draft}`;
+    return nav.planning;
+  }, [activeView, locale, planningMode, planningFilter]);
+
+  return (
+    <div className="min-h-screen flex bg-[#F7F6F3] text-[#14161F]">
       <Sidebar
+        isOpen={sidebarOpen}
         locale={locale}
-        onToggleLocale={setLocale}
         activeView={activeView}
-        onSelectView={setActiveView}
+        planningMode={planningMode}
+        planningFilter={planningFilter}
+        onSelectNav={handleSelectNav}
+        onOpenSearch={() => setSearchOpen(true)}
         bufferConfigured={bufferConfigured}
         onOpenConnector={() => setConnectorOpen(true)}
         planCount={posts.length}
+        draftCount={draftCount}
+        mediaCount={mediaItems.length}
       />
 
-      <main className="flex-1 p-5 sm:p-8 pb-24 md:pb-12 max-w-[1280px] w-full mx-auto">
-        {/* Keep ComposerView mounted so switching to Media Library & back never loses work */}
-        <div className={activeView === 'compose' ? '' : 'hidden'}>
-          <ComposerView
-            locale={locale}
-            initialDraft={editingDraft}
-            onClearDraft={clearEditingDraft}
-            pendingMediaAttachment={pendingMediaAttachment}
-            onConsumePendingMedia={clearPendingMedia}
-            onUploadSingleFile={uploadSingleFileToSupabase}
-            onOpenMediaForScope={(scope) => {
-              setMediaTargetScope(scope);
-              setActiveView('media');
-            }}
-            onSavePost={handleSavePost}
-            onToast={showToast}
-          />
-        </div>
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Slim h-14 Sticky Top Bar */}
+        <header className="h-14 bg-white/80 backdrop-blur-md border-b border-black/[0.06] px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+              className="hidden md:inline-flex p-1.5 rounded-lg text-gray-500 hover:bg-black/[0.04] hover:text-[#14161F] transition-colors cursor-pointer"
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose className="w-[18px] h-[18px]" strokeWidth={1.5} />
+              ) : (
+                <PanelLeftOpen className="w-[18px] h-[18px]" strokeWidth={1.5} />
+              )}
+            </button>
 
-        {activeView === 'planning' && (
-          <PlanningView
-            locale={locale}
-            posts={posts}
-            dispatchingId={dispatchingId}
-            onDeletePost={(id) => void handleDeletePost(id)}
-            onDispatchPost={(id, onlyFailed) => void handleDispatchPost(id, onlyFailed)}
-            onReschedulePost={handleReschedulePost}
-            onEditDraft={handleEditDraft}
-          />
-        )}
+            {/* Mobile single compact brand mark */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/brand/goossens-icon.jpg"
+              alt="Goossens"
+              className="md:hidden h-7 w-7 rounded-md object-cover ring-1 ring-black/10 shrink-0"
+            />
 
-        {activeView === 'media' && (
-          <MediaView
-            locale={locale}
-            items={mediaItems}
-            onUploadFiles={(files) => void handleUploadMediaFiles(files)}
-            onDeleteItem={(id) => void handleDeleteMedia(id)}
-            onUseItem={(item) => {
-              setPendingMediaAttachment({ scope: mediaTargetScope, item });
-              setActiveView('compose');
-            }}
-          />
-        )}
+            <div className="flex items-center gap-2 text-[13px] text-gray-400 min-w-0">
+              <span className="hidden sm:inline truncate">Goossens Heftrucks</span>
+              <span className="hidden sm:inline">/</span>
+              <span className="font-semibold text-[#14161F] truncate">{breadcrumbTitle}</span>
+            </div>
+          </div>
 
-        {activeView === 'analytics' && (
-          <AnalyticsView
-            locale={locale}
-            configured={analyticsConfigured}
-            posts={analyticsPosts}
-            loading={analyticsLoading}
-            error={analyticsError}
-            onRefresh={() => void loadAnalytics()}
-            onOpenConnector={() => setConnectorOpen(true)}
-          />
-        )}
-      </main>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="h-8 px-2.5 sm:px-3 rounded-lg bg-[#F3F2EE] hover:bg-black/[0.06] border border-black/[0.06] text-xs text-gray-500 inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5 text-gray-400" strokeWidth={1.5} />
+              <span className="hidden sm:inline">{locale === 'nl' ? 'Zoeken' : 'Search'}</span>
+              <kbd className="hidden md:inline-flex items-center justify-center px-1 text-[10px] font-mono text-gray-400 bg-white border border-black/[0.06] rounded">
+                ⌘K
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setConnectorOpen(true)}
+              className="h-8 px-2.5 rounded-lg bg-white hover:bg-[#F3F2EE] border border-black/[0.07] text-xs font-medium text-[#14161F] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  bufferConfigured ? 'bg-[#069991]' : 'bg-amber-500'
+                }`}
+              />
+              <span className="hidden sm:inline">Buffer:</span>
+              <span>{bufferConfigured ? 'OK' : 'Setup'}</span>
+            </button>
+
+            <div className="inline-flex rounded-lg bg-[#F3F2EE] p-0.5 border border-black/[0.06]">
+              <button
+                type="button"
+                onClick={() => setLocale('nl')}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                  locale === 'nl'
+                    ? 'bg-white text-[#14161F] shadow-xs'
+                    : 'text-gray-500 hover:text-[#14161F]'
+                }`}
+              >
+                NL
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale('en')}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                  locale === 'en'
+                    ? 'bg-white text-[#14161F] shadow-xs'
+                    : 'text-gray-500 hover:text-[#14161F]'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 pb-24 md:pb-12 max-w-[1260px] w-full mx-auto">
+          {/* Keep ComposerView mounted so switching to Media Library & back never loses work */}
+          <div className={activeView === 'compose' ? '' : 'hidden'}>
+            <ComposerView
+              locale={locale}
+              initialDraft={editingDraft}
+              onClearDraft={clearEditingDraft}
+              pendingMediaAttachment={pendingMediaAttachment}
+              onConsumePendingMedia={clearPendingMedia}
+              onUploadSingleFile={uploadSingleFileToSupabase}
+              onOpenMediaForScope={(scope) => {
+                setMediaTargetScope(scope);
+                setActiveView('media');
+              }}
+              onSavePost={handleSavePost}
+              onToast={showToast}
+            />
+          </div>
+
+          {activeView === 'planning' && (
+            <PlanningView
+              locale={locale}
+              posts={posts}
+              dispatchingId={dispatchingId}
+              mode={planningMode}
+              onModeChange={setPlanningMode}
+              statusFilter={planningFilter}
+              onStatusFilterChange={setPlanningFilter}
+              onDeletePost={(id) => void handleDeletePost(id)}
+              onDispatchPost={(id, onlyFailed) => void handleDispatchPost(id, onlyFailed)}
+              onReschedulePost={handleReschedulePost}
+              onEditDraft={handleEditDraft}
+            />
+          )}
+
+          {activeView === 'media' && (
+            <MediaView
+              locale={locale}
+              items={mediaItems}
+              onUploadFiles={(files) => void handleUploadMediaFiles(files)}
+              onDeleteItem={(id) => void handleDeleteMedia(id)}
+              onUseItem={(item) => {
+                setPendingMediaAttachment({ scope: mediaTargetScope, item });
+                setActiveView('compose');
+              }}
+            />
+          )}
+
+          {activeView === 'analytics' && (
+            <AnalyticsView
+              locale={locale}
+              configured={analyticsConfigured}
+              posts={analyticsPosts}
+              loading={analyticsLoading}
+              error={analyticsError}
+              onRefresh={() => void loadAnalytics()}
+              onOpenConnector={() => setConnectorOpen(true)}
+            />
+          )}
+        </main>
+      </div>
+
+      <CommandPalette
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        locale={locale}
+        posts={posts}
+        mediaItems={mediaItems}
+        onNavigate={handleSelectNav}
+        onOpenConnector={() => setConnectorOpen(true)}
+        onToggleLocale={() => setLocale((l) => (l === 'nl' ? 'en' : 'nl'))}
+        onSelectDraft={handleEditDraft}
+        onUseMedia={(item) => {
+          setPendingMediaAttachment({ scope: 'shared', item });
+          setActiveView('compose');
+        }}
+      />
 
       <BufferConnectorDrawer
         open={connectorOpen}
@@ -552,9 +693,10 @@ export function SocialHubApp() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed right-5 bottom-20 md:bottom-6 z-50 bg-[#0E0F12] text-white px-4 py-3 rounded-lg border-l-4 border-[#D94E00] shadow-lg text-sm font-medium max-w-sm"
+          className="fixed right-5 bottom-20 md:bottom-6 z-50 bg-[#14161F]/95 backdrop-blur-md text-white px-4 py-3 rounded-xl border border-white/10 shadow-xl text-sm font-medium max-w-sm flex items-center gap-2.5"
         >
-          {toast}
+          <span className="h-2 w-2 rounded-full bg-[#D94E00] shrink-0" />
+          <span>{toast}</span>
         </div>
       )}
     </div>

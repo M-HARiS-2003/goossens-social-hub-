@@ -18,6 +18,10 @@ interface PlanningViewProps {
   locale: Locale;
   posts: LocalScheduledPost[];
   dispatchingId: string | null;
+  mode: 'list' | 'calendar';
+  onModeChange: (m: 'list' | 'calendar') => void;
+  statusFilter: 'all' | 'scheduled' | 'draft';
+  onStatusFilterChange: (f: 'all' | 'scheduled' | 'draft') => void;
   onDeletePost: (id: string) => void;
   onDispatchPost: (id: string, onlyFailed: boolean) => void;
   onReschedulePost: (id: string, scheduledAtIso: string) => Promise<void>;
@@ -165,7 +169,7 @@ function StudioPostCard({
   }
 
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-xs flex flex-col justify-between gap-3">
+    <div className="card-calm rounded-2xl p-4 flex flex-col justify-between gap-3 hover:-translate-y-0.5 transition-all duration-200">
       {/* Top Row: Platform Logos + Status Pill */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -175,7 +179,7 @@ function StudioPostCard({
               title={`${p.platform} (${p.postType})`}
               className="inline-flex items-center"
             >
-              <PlatformIcon platform={p.platform} size={18} />
+              <PlatformIcon platform={p.platform} size={17} />
             </span>
           ))}
         </div>
@@ -190,7 +194,7 @@ function StudioPostCard({
 
       {/* Square Cover Frame */}
       <div
-        className={`relative w-full rounded-lg overflow-hidden bg-[#0E0F12] border border-gray-200 ${
+        className={`relative w-full rounded-xl overflow-hidden bg-[#0E0F12] border border-black/[0.06] ${
           compact ? 'aspect-[4/3]' : 'aspect-square'
         }`}
       >
@@ -207,13 +211,13 @@ function StudioPostCard({
           />
         ) : cover.kind === 'document' ? (
           <div className="h-full w-full flex flex-col items-center justify-center text-white p-4 text-center">
-            <FileText className="h-8 w-8 text-[#D94E00] mb-1.5" />
+            <FileText className="h-8 w-8 text-[#D94E00] mb-1.5" strokeWidth={1.5} />
             <span className="text-xs font-medium text-gray-200 truncate max-w-full">
               {post.mediaLabel}
             </span>
           </div>
         ) : (
-          <div className="h-full w-full bg-[#F5F5F4] text-[#14161F] p-4 flex items-center justify-center text-center text-xs font-medium">
+          <div className="h-full w-full bg-[#F3F2EE] text-[#14161F] p-4 flex items-center justify-center text-center text-xs font-medium">
             <span className="line-clamp-4">
               {post.platforms[0]?.caption || post.title}
             </span>
@@ -222,27 +226,27 @@ function StudioPostCard({
 
         {/* Live Ticking Countdown Badge */}
         {post.status === 'scheduled' && post.scheduledAt && (
-          <div className="absolute top-2 left-2 px-2.5 py-1 rounded-md bg-black/80 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 tabular-nums backdrop-blur-xs">
-            <Clock className="h-3 w-3 text-[#FF7A33]" />
+          <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/75 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 tabular-nums backdrop-blur-xs">
+            <Clock className="h-3 w-3 text-[#FF7A33]" strokeWidth={1.5} />
             <span>{formatCountdown(post.scheduledAt, nowMs, locale)}</span>
           </div>
         )}
 
-        {/* Slide / Media Type Indicator Pill (matching FV screenshot) */}
-        <div className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-black/80 text-white text-[11px] font-semibold inline-flex items-center gap-1 backdrop-blur-xs">
+        {/* Slide / Media Type Indicator Pill */}
+        <div className="absolute bottom-2.5 right-2.5 px-2 py-1 rounded-lg bg-black/75 text-white text-[11px] font-semibold inline-flex items-center gap-1 backdrop-blur-xs">
           {cover.kind === 'video' ? (
             <>
-              <Film className="h-3 w-3 text-[#FF7A33]" />
+              <Film className="h-3 w-3 text-[#FF7A33]" strokeWidth={1.5} />
               <span>Video</span>
             </>
           ) : cover.kind === 'document' ? (
             <>
-              <FileText className="h-3 w-3 text-[#FF7A33]" />
+              <FileText className="h-3 w-3 text-[#FF7A33]" strokeWidth={1.5} />
               <span>PDF</span>
             </>
           ) : (
             <>
-              <Layers className="h-3 w-3 text-gray-300" />
+              <Layers className="h-3 w-3 text-gray-300" strokeWidth={1.5} />
               <span className="tabular-nums">
                 {cover.slideCount > 0 ? `${cover.slideCount} slides` : 'Text'}
               </span>
@@ -258,7 +262,7 @@ function StudioPostCard({
 
       {/* Error Banner if partial/failed */}
       {errorEntries.length > 0 && (
-        <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800 space-y-0.5">
+        <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-[11px] text-red-800 space-y-0.5">
           {errorEntries.map(([plat, msg]) => (
             <div key={plat} className="truncate" title={msg}>
               <strong className="capitalize">{plat}:</strong> {msg}
@@ -269,26 +273,26 @@ function StudioPostCard({
 
       {/* Inline Edit Schedule Editor */}
       {editingTime && (
-        <div className="p-2.5 rounded-lg bg-[#F5F5F4] border border-gray-200 space-y-2">
+        <div className="p-2.5 rounded-xl bg-[#F3F2EE] border border-black/[0.06] space-y-2">
           <div className="grid grid-cols-2 gap-1.5">
             <input
               type="date"
               value={editDate}
               onChange={(e) => setEditDate(e.target.value)}
-              className="min-h-[34px] px-2 rounded border border-gray-300 bg-white text-xs tabular-nums"
+              className="min-h-[34px] px-2 rounded-lg border border-black/[0.1] bg-white text-xs tabular-nums"
             />
             <input
               type="time"
               value={editClock}
               onChange={(e) => setEditClock(e.target.value)}
-              className="min-h-[34px] px-2 rounded border border-gray-300 bg-white text-xs tabular-nums"
+              className="min-h-[34px] px-2 rounded-lg border border-black/[0.1] bg-white text-xs tabular-nums"
             />
           </div>
           <div className="flex justify-end gap-1.5">
             <button
               type="button"
               onClick={() => setEditingTime(false)}
-              className="px-2.5 py-1 rounded text-xs font-semibold text-gray-600 hover:bg-gray-200 cursor-pointer"
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold text-gray-600 hover:bg-black/[0.05] cursor-pointer"
             >
               {locale === 'nl' ? 'Annuleer' : 'Cancel'}
             </button>
@@ -296,7 +300,7 @@ function StudioPostCard({
               type="button"
               disabled={savingTime}
               onClick={() => void saveNewSchedule()}
-              className="px-3 py-1 rounded bg-[#D94E00] text-white text-xs font-semibold hover:bg-[#BF4300] cursor-pointer disabled:opacity-60"
+              className="px-3 py-1 rounded-lg bg-[#D94E00] text-white text-xs font-semibold hover:bg-[#BF4300] cursor-pointer disabled:opacity-60"
             >
               {savingTime ? '...' : locale === 'nl' ? 'Opslaan' : 'Save'}
             </button>
@@ -304,10 +308,10 @@ function StudioPostCard({
         </div>
       )}
 
-      {/* Bottom Footer Row (Time + Edit Schedule + Dispatch/Delete) */}
-      <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-2 text-xs text-gray-500">
+      {/* Bottom Footer Row */}
+      <div className="pt-2.5 border-t border-black/[0.05] flex items-center justify-between gap-2 text-xs text-gray-500">
         <span className="inline-flex items-center gap-1.5 tabular-nums truncate">
-          <Clock className="h-3.5 w-3.5 shrink-0" />
+          <Clock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
           <span>{getLocalTimeDisplay(post.scheduledAt, locale)}</span>
         </span>
 
@@ -316,9 +320,9 @@ function StudioPostCard({
             <button
               type="button"
               onClick={() => setEditingTime((v) => !v)}
-              className="px-2 py-1 rounded-md border border-gray-200 bg-[#FAFAFA] hover:bg-gray-100 text-[#14161F] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 rounded-lg border border-black/[0.08] bg-[#F7F6F3] hover:bg-[#F3F2EE] text-[#14161F] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
-              <CalendarIcon className="h-3.5 w-3.5 text-[#D94E00]" />
+              <CalendarIcon className="h-3.5 w-3.5 text-[#D94E00]" strokeWidth={1.5} />
               <span>{locale === 'nl' ? 'Tijd' : 'Schedule'}</span>
             </button>
           )}
@@ -328,7 +332,7 @@ function StudioPostCard({
               type="button"
               disabled={dispatchingId === post.id}
               onClick={() => onDispatchPost(post.id, false)}
-              className="px-2.5 py-1 rounded-md bg-[#D94E00] text-white font-semibold hover:bg-[#BF4300] cursor-pointer disabled:opacity-60"
+              className="px-2.5 py-1 rounded-lg bg-[#D94E00] text-white font-semibold hover:bg-[#BF4300] cursor-pointer disabled:opacity-60 transition-colors"
             >
               {dispatchingId === post.id
                 ? '...'
@@ -343,7 +347,7 @@ function StudioPostCard({
               type="button"
               disabled={dispatchingId === post.id}
               onClick={() => onDispatchPost(post.id, true)}
-              className="px-2.5 py-1 rounded-md bg-[#D94E00] text-white font-semibold hover:bg-[#BF4300] cursor-pointer disabled:opacity-60"
+              className="px-2.5 py-1 rounded-lg bg-[#D94E00] text-white font-semibold hover:bg-[#BF4300] cursor-pointer disabled:opacity-60 transition-colors"
             >
               {dispatchingId === post.id
                 ? '...'
@@ -357,7 +361,7 @@ function StudioPostCard({
             <button
               type="button"
               onClick={() => onEditDraft(post)}
-              className="px-2.5 py-1 rounded-md border border-gray-300 bg-white text-[#14161F] font-semibold hover:bg-gray-50 cursor-pointer"
+              className="px-2.5 py-1 rounded-lg border border-black/[0.1] bg-white text-[#14161F] font-semibold hover:bg-[#F3F2EE] cursor-pointer transition-colors"
             >
               {locale === 'nl' ? 'Bewerk' : 'Edit'}
             </button>
@@ -367,9 +371,9 @@ function StudioPostCard({
             type="button"
             onClick={() => onDeletePost(post.id)}
             aria-label="Delete"
-            className="p-1.5 text-gray-400 hover:text-red-600 cursor-pointer"
+            className="p-1.5 text-gray-400 hover:text-red-600 cursor-pointer transition-colors"
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
         </div>
       </div>
@@ -381,13 +385,16 @@ export function PlanningView({
   locale,
   posts,
   dispatchingId,
+  mode,
+  onModeChange,
+  statusFilter,
+  onStatusFilterChange,
   onDeletePost,
   onDispatchPost,
   onReschedulePost,
   onEditDraft,
 }: PlanningViewProps) {
   const t = COPY[locale].planning;
-  const [mode, setMode] = useState<'list' | 'calendar'>('list');
 
   // Shared 1-second timer for live countdowns
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -410,11 +417,19 @@ export function PlanningView({
   );
   const drafts = posts.filter((p) => p.status === 'draft');
 
-  const groups: Array<{ title: string; items: LocalScheduledPost[] }> = [
-    { title: t.groups.scheduled, items: scheduled },
-    { title: t.groups.published, items: published },
-    { title: t.groups.draft, items: drafts },
+  const allGroups: Array<{ key: 'scheduled' | 'published' | 'draft'; title: string; items: LocalScheduledPost[] }> = [
+    { key: 'scheduled', title: t.groups.scheduled, items: scheduled },
+    { key: 'published', title: t.groups.published, items: published },
+    { key: 'draft', title: t.groups.draft, items: drafts },
   ];
+
+  const groups = allGroups.filter((g) => {
+    if (statusFilter === 'scheduled') return g.key === 'scheduled';
+    if (statusFilter === 'draft') return g.key === 'draft';
+    return true;
+  });
+
+  const visibleCount = groups.reduce((sum, g) => sum + g.items.length, 0);
 
   // Group posts by local YYYY-MM-DD for Calendar
   const postsByDate = useMemo(() => {
@@ -461,74 +476,113 @@ export function PlanningView({
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 mb-6 border-b border-gray-200">
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#14161F]">{t.title}</h1>
           <p className="text-sm text-gray-500 mt-1">{t.subtitle}</p>
         </div>
-        <div className="inline-flex bg-[#F5F5F4] border border-gray-200 rounded-lg p-1">
-          <button
-            type="button"
-            onClick={() => setMode('list')}
-            className={`min-h-[36px] px-3.5 rounded-md text-xs font-semibold cursor-pointer ${
-              mode === 'list' ? 'bg-white text-[#14161F] shadow-xs' : 'text-gray-500'
-            }`}
-          >
-            {t.list}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('calendar')}
-            className={`min-h-[36px] px-3.5 rounded-md text-xs font-semibold cursor-pointer ${
-              mode === 'calendar' ? 'bg-white text-[#14161F] shadow-xs' : 'text-gray-500'
-            }`}
-          >
-            {t.calendar}
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {mode === 'list' && (
+            <div className="inline-flex bg-[#F3F2EE] border border-black/[0.06] rounded-xl p-1">
+              {(
+                [
+                  { id: 'all', label: locale === 'nl' ? 'Alle' : 'All' },
+                  { id: 'scheduled', label: t.groups.scheduled },
+                  { id: 'draft', label: t.groups.draft },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => onStatusFilterChange(f.id)}
+                  className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                    statusFilter === f.id
+                      ? 'bg-white text-[#14161F] shadow-xs'
+                      : 'text-gray-500 hover:text-[#14161F]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="inline-flex bg-[#F3F2EE] border border-black/[0.06] rounded-xl p-1">
+            <button
+              type="button"
+              onClick={() => onModeChange('list')}
+              className={`min-h-[34px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                mode === 'list'
+                  ? 'bg-white text-[#14161F] shadow-xs'
+                  : 'text-gray-500 hover:text-[#14161F]'
+              }`}
+            >
+              {t.list}
+            </button>
+            <button
+              type="button"
+              onClick={() => onModeChange('calendar')}
+              className={`min-h-[34px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                mode === 'calendar'
+                  ? 'bg-white text-[#14161F] shadow-xs'
+                  : 'text-gray-500 hover:text-[#14161F]'
+              }`}
+            >
+              {t.calendar}
+            </button>
+          </div>
         </div>
       </div>
 
       {posts.length === 0 ? (
-        <div className="bg-white border border-gray-200 rounded-xl p-10 text-center text-sm text-gray-500">
+        <div className="card-calm rounded-2xl p-10 text-center text-sm text-gray-500">
           {t.empty}
         </div>
       ) : mode === 'list' ? (
-        <div className="space-y-7">
-          {groups.map((g) =>
-            g.items.length === 0 ? null : (
-              <div key={g.title}>
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                    {g.title} ({g.items.length})
-                  </h2>
+        visibleCount === 0 ? (
+          <div className="card-calm rounded-2xl p-10 text-center text-sm text-gray-500">
+            {locale === 'nl'
+              ? 'Geen berichten in deze filter.'
+              : 'No posts matching this filter.'}
+          </div>
+        ) : (
+          <div className="space-y-8">
+            {groups.map((g) =>
+              g.items.length === 0 ? null : (
+                <div key={g.title}>
+                  <div className="flex items-center justify-between mb-3.5">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                      {g.title} ({g.items.length})
+                    </h2>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {g.items.map((post) => (
+                      <StudioPostCard
+                        key={post.id}
+                        post={post}
+                        locale={locale}
+                        nowMs={nowMs}
+                        dispatchingId={dispatchingId}
+                        onDeletePost={onDeletePost}
+                        onDispatchPost={onDispatchPost}
+                        onReschedulePost={onReschedulePost}
+                        onEditDraft={onEditDraft}
+                      />
+                    ))}
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {g.items.map((post) => (
-                    <StudioPostCard
-                      key={post.id}
-                      post={post}
-                      locale={locale}
-                      nowMs={nowMs}
-                      dispatchingId={dispatchingId}
-                      onDeletePost={onDeletePost}
-                      onDispatchPost={onDispatchPost}
-                      onReschedulePost={onReschedulePost}
-                      onEditDraft={onEditDraft}
-                    />
-                  ))}
-                </div>
-              </div>
-            )
-          )}
-        </div>
+              )
+            )}
+          </div>
+        )
       ) : (
         /* Full-Size Clean Month Calendar with Hover / Click Squared Card Overlay */
-        <div className="relative bg-white border border-gray-200 rounded-2xl p-6 shadow-xs">
+        <div className="relative card-calm rounded-2xl p-6">
           {/* Calendar Header */}
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
             <h2 className="text-xl font-bold text-[#14161F] capitalize">{monthTitle}</h2>
             <div className="flex items-center gap-4">
-              <div className="hidden sm:flex items-center gap-4 text-xs text-gray-600">
+              <div className="hidden sm:flex items-center gap-4 text-xs text-gray-500">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-full bg-[#D94E00]" />
                   {locale === 'nl' ? 'Ingepland' : 'Scheduled'}
@@ -547,9 +601,9 @@ export function PlanningView({
                     )
                   }
                   aria-label="Previous month"
-                  className="h-9 w-9 rounded-lg border border-gray-200 flex items-center justify-center hover:bg-gray-50 cursor-pointer"
+                  className="h-9 w-9 rounded-xl border border-black/[0.08] bg-white flex items-center justify-center hover:bg-[#F3F2EE] cursor-pointer transition-colors"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
                 </button>
                 <button
                   type="button"
@@ -559,9 +613,9 @@ export function PlanningView({
                     )
                   }
                   aria-label="Next month"
-                  className="h-9 w-9 rounded-lg border border-gray-200 flex items-center justify-center hover:bg-gray-50 cursor-pointer"
+                  className="h-9 w-9 rounded-xl border border-black/[0.08] bg-white flex items-center justify-center hover:bg-[#F3F2EE] cursor-pointer transition-colors"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
                 </button>
               </div>
             </div>
@@ -570,7 +624,7 @@ export function PlanningView({
           {/* Weekday Row */}
           <div className="grid grid-cols-7 gap-2 mb-2 text-center">
             {weekdays.map((w) => (
-              <div key={w} className="text-xs font-semibold text-gray-500 py-1">
+              <div key={w} className="text-xs font-semibold text-gray-400 py-1">
                 {w}
               </div>
             ))}
@@ -615,9 +669,9 @@ export function PlanningView({
                   className={`relative min-h-[84px] sm:min-h-[96px] rounded-xl border p-2.5 flex flex-col justify-between transition-all ${
                     isHighlighted
                       ? hasScheduled
-                        ? 'bg-[#FFF3EC] border-[#D94E00]/50 hover:border-[#D94E00] cursor-pointer'
-                        : 'bg-[#ECFDFB] border-[#069991]/40 hover:border-[#069991] cursor-pointer'
-                      : 'bg-[#FAFAFA] border-gray-100'
+                        ? 'bg-[#FFF3EC] border-[#D94E00]/40 hover:border-[#D94E00] cursor-pointer'
+                        : 'bg-[#ECFDFB] border-[#069991]/35 hover:border-[#069991] cursor-pointer'
+                      : 'bg-[#F7F6F3]/70 border-black/[0.04]'
                   } ${isSelected ? 'ring-2 ring-[#D94E00]' : ''}`}
                 >
                   <div className="flex items-center justify-between">
@@ -627,7 +681,7 @@ export function PlanningView({
                           ? 'bg-[#069991] text-white'
                           : isHighlighted
                           ? 'text-[#14161F]'
-                          : 'text-gray-600'
+                          : 'text-gray-500'
                       }`}
                     >
                       {cell.day}
@@ -665,13 +719,13 @@ export function PlanningView({
             })}
           </div>
 
-          {/* Floating Squared Card Overlay (displays full FV-style card on hover/click) */}
+          {/* Floating Squared Card Overlay */}
           {activeOverlayPost && activeDateKey && (
             <div
               onMouseLeave={() => setActiveDateKey(null)}
-              className="mt-4 lg:mt-0 lg:absolute lg:right-6 lg:bottom-6 z-30 w-full max-w-[320px] shadow-2xl rounded-xl border border-gray-300 bg-white p-2"
+              className="mt-4 lg:mt-0 lg:absolute lg:right-6 lg:bottom-6 z-30 w-full max-w-[320px] shadow-2xl rounded-2xl border border-black/[0.08] bg-white/95 backdrop-blur-md p-2.5"
             >
-              <div className="flex items-center justify-between px-1.5 pb-2 text-xs font-semibold text-gray-600">
+              <div className="flex items-center justify-between px-1.5 pb-2 text-xs font-semibold text-gray-500">
                 <span className="tabular-nums">{activeDateKey}</span>
                 <div className="flex items-center gap-1.5">
                   {overlayPosts.length > 1 && (
@@ -680,9 +734,9 @@ export function PlanningView({
                         type="button"
                         onClick={() => setOverlayPostIdx((i) => Math.max(0, i - 1))}
                         disabled={safeOverlayIdx === 0}
-                        className="p-1 rounded border border-gray-200 disabled:opacity-40 cursor-pointer"
+                        className="p-1 rounded-lg border border-black/[0.08] disabled:opacity-40 cursor-pointer"
                       >
-                        <ChevronLeft className="h-3 w-3" />
+                        <ChevronLeft className="h-3 w-3" strokeWidth={1.5} />
                       </button>
                       <span className="tabular-nums text-[11px]">
                         {safeOverlayIdx + 1}/{overlayPosts.length}
@@ -693,16 +747,16 @@ export function PlanningView({
                           setOverlayPostIdx((i) => Math.min(overlayPosts.length - 1, i + 1))
                         }
                         disabled={safeOverlayIdx === overlayPosts.length - 1}
-                        className="p-1 rounded border border-gray-200 disabled:opacity-40 cursor-pointer"
+                        className="p-1 rounded-lg border border-black/[0.08] disabled:opacity-40 cursor-pointer"
                       >
-                        <ChevronRight className="h-3 w-3" />
+                        <ChevronRight className="h-3 w-3" strokeWidth={1.5} />
                       </button>
                     </>
                   )}
                   <button
                     type="button"
                     onClick={() => setActiveDateKey(null)}
-                    className="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer"
+                    className="px-2 py-0.5 rounded-lg bg-[#F3F2EE] hover:bg-black/[0.08] text-gray-700 cursor-pointer"
                   >
                     ×
                   </button>

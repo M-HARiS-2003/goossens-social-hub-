@@ -66,7 +66,7 @@ export function AnalyticsView({
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 mb-6 border-b border-gray-200">
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#14161F]">{t.title}</h1>
           <p className="text-sm text-gray-500 mt-1">{t.subtitle}</p>
@@ -75,24 +75,24 @@ export function AnalyticsView({
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="min-h-[40px] px-3.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-xs font-semibold text-[#14161F] inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+          className="min-h-[40px] px-3.5 rounded-xl border border-black/[0.08] bg-white hover:bg-[#F3F2EE] text-xs font-semibold text-[#14161F] inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.5} />
           <span>{t.refresh}</span>
         </button>
       </div>
 
       {!configured ? (
-        <div className="bg-white border border-gray-200 rounded-xl p-8 max-w-xl">
+        <div className="card-calm rounded-2xl p-8 max-w-xl">
           <div className="flex items-center gap-2.5 text-base font-bold text-[#14161F]">
-            <Plug className="h-5 w-5 text-[#D94E00]" />
+            <Plug className="h-5 w-5 text-[#D94E00]" strokeWidth={1.5} />
             <span>{t.notConnectedTitle}</span>
           </div>
           <p className="text-sm text-gray-600 mt-2 leading-relaxed">{t.notConnectedDesc}</p>
           <button
             type="button"
             onClick={onOpenConnector}
-            className="mt-5 min-h-[42px] px-4 rounded-lg bg-[#D94E00] hover:bg-[#BF4300] text-white text-sm font-semibold cursor-pointer"
+            className="mt-5 min-h-[42px] px-4 rounded-xl bg-[#D94E00] hover:bg-[#BF4300] text-white text-sm font-semibold shadow-xs cursor-pointer transition-colors"
           >
             {t.openConnector}
           </button>
@@ -100,32 +100,32 @@ export function AnalyticsView({
       ) : (
         <>
           {error && (
-            <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+            <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
               {error}
             </div>
           )}
 
           {/* Real KPI Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-5">
-            <div className="bg-white border border-gray-200 rounded-xl p-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
+            <div className="card-calm rounded-2xl p-4">
               <div className="text-xs font-semibold text-gray-500">{t.kpiPosts}</div>
               <div className="text-2xl font-bold text-[#14161F] mt-1 tabular-nums">
                 {sortedPosts.length}
               </div>
             </div>
-            <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <div className="card-calm rounded-2xl p-4">
               <div className="text-xs font-semibold text-gray-500">{t.kpiImpressions}</div>
               <div className="text-2xl font-bold text-[#14161F] mt-1 tabular-nums">
                 {totals.impressions.toLocaleString()}
               </div>
             </div>
-            <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <div className="card-calm rounded-2xl p-4">
               <div className="text-xs font-semibold text-gray-500">{t.kpiReactions}</div>
               <div className="text-2xl font-bold text-[#14161F] mt-1 tabular-nums">
                 {totals.reactions.toLocaleString()}
               </div>
             </div>
-            <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <div className="card-calm rounded-2xl p-4">
               <div className="text-xs font-semibold text-gray-500">{t.kpiAvgEng}</div>
               <div className="text-2xl font-bold text-[#14161F] mt-1 tabular-nums">
                 {totals.avgRate !== null ? `${totals.avgRate}%` : '—'}
@@ -134,12 +134,12 @@ export function AnalyticsView({
           </div>
 
           {/* Filter & Best-to-Least Sort */}
-          <div className="bg-white border border-gray-200 rounded-xl p-3.5 mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="card-calm rounded-2xl p-3.5 mb-4 flex flex-wrap items-center justify-between gap-3">
             <select
               value={platformFilter}
               onChange={(e) => setPlatformFilter(e.target.value)}
               aria-label="Filter platform"
-              className="min-h-[38px] px-3 rounded-lg border border-gray-300 bg-white text-sm"
+              className="min-h-[38px] px-3 rounded-xl border border-black/[0.08] bg-white text-sm"
             >
               <option value="all">{t.allPlatforms}</option>
               <option value="linkedin">LinkedIn</option>
@@ -151,7 +151,7 @@ export function AnalyticsView({
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as SortMode)}
               aria-label="Sort analytics"
-              className="min-h-[38px] px-3 rounded-lg border border-gray-300 bg-white text-sm font-semibold"
+              className="min-h-[38px] px-3 rounded-xl border border-black/[0.08] bg-white text-sm font-semibold"
             >
               <option value="best">{t.sortBest}</option>
               <option value="worst">{t.sortWorst}</option>
@@ -161,14 +161,14 @@ export function AnalyticsView({
           </div>
 
           {sortedPosts.length === 0 ? (
-            <div className="bg-white border border-gray-200 rounded-xl p-10 text-center text-sm text-gray-500">
+            <div className="card-calm rounded-2xl p-10 text-center text-sm text-gray-500">
               {t.emptyPosts}
             </div>
           ) : (
-            <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
+            <div className="card-calm rounded-2xl overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
-                  <tr className="bg-[#F5F5F4] border-b border-gray-200 text-xs font-semibold text-gray-500">
+                  <tr className="bg-[#F3F2EE] border-b border-black/[0.06] text-xs font-semibold text-gray-500">
                     <th className="py-3 px-4">Post</th>
                     <th className="py-3 px-4">Channel</th>
                     <th className="py-3 px-4">Date</th>
@@ -180,7 +180,7 @@ export function AnalyticsView({
                 </thead>
                 <tbody>
                   {sortedPosts.map((p) => (
-                    <tr key={p.id} className="border-b border-gray-100 last:border-none">
+                    <tr key={p.id} className="border-b border-black/[0.05] last:border-none">
                       <td className="py-3.5 px-4 max-w-sm truncate font-medium text-[#14161F]">
                         {p.text || p.id}
                       </td>

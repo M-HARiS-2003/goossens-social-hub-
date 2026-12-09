@@ -846,33 +846,33 @@ export function ComposerView({
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 mb-5 border-b border-gray-200">
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#14161F]">{t.title}</h1>
           <p className="text-sm text-gray-500 mt-1">{t.subtitle}</p>
         </div>
-        <span className="text-xs font-semibold text-gray-600 bg-white border border-gray-200 rounded-full px-3 py-1">
+        <span className="text-xs font-medium text-gray-500 bg-white/80 border border-black/[0.06] rounded-full px-3 py-1">
           {t.tz}
         </span>
       </div>
 
-      {/* 1. Standalone Channel Selector (Zero Accidental Unchecks) */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 mb-5 shadow-xs">
+      {/* 1. Standalone Channel Selector (ONLY place showing platform logos on Compose) */}
+      <div className="card-calm rounded-2xl p-4 mb-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs font-semibold text-gray-700">
+          <span className="text-xs font-semibold text-gray-600">
             {locale === 'nl' ? 'Kies kanalen voor dit bericht:' : 'Select channels for this post:'}
           </span>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {(['linkedin', 'facebook', 'instagram'] as Platform[]).map((plat) => {
               const label = plat.charAt(0).toUpperCase() + plat.slice(1);
               const isOn = enabled[plat];
               return (
                 <label
                   key={plat}
-                  className={`min-h-[40px] px-3.5 rounded-lg border flex items-center gap-2 text-sm font-semibold cursor-pointer transition-colors ${
+                  className={`min-h-[40px] px-3.5 rounded-xl border flex items-center gap-2 text-sm font-semibold cursor-pointer transition-all ${
                     isOn
-                      ? 'border-[#14161F] bg-[#F5F5F4] text-[#14161F]'
-                      : 'border-gray-200 bg-white text-gray-400 hover:text-gray-600'
+                      ? 'border-[#14161F]/25 bg-[#F7F6F3] text-[#14161F] shadow-xs'
+                      : 'border-black/[0.07] bg-white text-gray-400 hover:text-gray-600'
                   }`}
                 >
                   <input
@@ -883,7 +883,7 @@ export function ComposerView({
                     }
                     className="h-4 w-4 accent-[#D94E00] cursor-pointer"
                   />
-                  <PlatformIcon platform={plat} size={18} />
+                  <PlatformIcon platform={plat} size={17} />
                   <span>{label}</span>
                 </label>
               );
@@ -896,10 +896,10 @@ export function ComposerView({
         {/* Left Column */}
         <div className="flex flex-col gap-5">
           {/* Collapsible AI Helper */}
-          <details className="bg-[#F5F5F4] border border-gray-200 rounded-xl px-4 py-3">
+          <details className="bg-[#F3F2EE]/90 border border-black/[0.06] rounded-2xl px-4 py-3">
             <summary className="flex items-center justify-between cursor-pointer list-none text-sm font-semibold text-[#14161F]">
               <span className="inline-flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#D94E00]" />
+                <Sparkles className="h-4 w-4 text-[#D94E00]" strokeWidth={1.5} />
                 {t.aiSummary}
               </span>
               <span className="text-xs font-medium text-gray-500 tabular-nums">
@@ -912,24 +912,24 @@ export function ComposerView({
                 value={aiSpec}
                 onChange={(e) => setAiSpec(e.target.value)}
                 placeholder={t.aiPlaceholder}
-                className="flex-1 min-h-[42px] px-3 rounded-lg border border-gray-300 bg-white text-sm"
+                className="flex-1 min-h-[42px] px-3.5 rounded-xl border border-black/[0.08] bg-white text-sm"
               />
               <button
                 type="button"
                 disabled={generatingAi}
                 onClick={() => void handleGenerateAiDraft()}
-                className="min-h-[42px] px-4 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-sm font-semibold text-[#14161F] cursor-pointer whitespace-nowrap disabled:opacity-60"
+                className="min-h-[42px] px-4 rounded-xl border border-black/[0.08] bg-white hover:bg-[#F7F6F3] text-sm font-semibold text-[#14161F] cursor-pointer whitespace-nowrap disabled:opacity-60 transition-colors"
               >
                 {generatingAi ? (locale === 'nl' ? 'Bezig...' : 'Generating...') : t.aiGenerate}
               </button>
             </div>
           </details>
 
-          {/* 2. Hybrid Composer Card: Shared Default + Ticked Per-Platform Adaptive Tabs */}
-          <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
-            {/* Pure Navigation Tabs (never toggle checkboxes) */}
+          {/* 2. Hybrid Composer Card: Shared Default + Text-Only Per-Platform Adaptive Tabs */}
+          <div className="card-calm rounded-2xl overflow-hidden">
+            {/* Pure Segmented Text Tabs (zero repeated logos) */}
             <div
-              className="flex flex-wrap items-center gap-2 p-3 bg-[#F5F5F4] border-b border-gray-200"
+              className="flex flex-wrap items-center gap-1.5 p-2 bg-[#F3F2EE]/80 border-b border-black/[0.06]"
               role="tablist"
             >
               <button
@@ -937,10 +937,10 @@ export function ComposerView({
                 role="tab"
                 aria-selected={isSharedScope}
                 onClick={() => setActiveScope('shared')}
-                className={`min-h-[40px] px-3.5 rounded-lg border text-xs sm:text-sm font-semibold cursor-pointer transition-colors ${
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
                   isSharedScope
-                    ? 'bg-white border-[#D94E00] text-[#14161F] shadow-[inset_0_-2px_0_#D94E00]'
-                    : 'bg-white/70 border-gray-200 text-gray-600 hover:bg-white'
+                    ? 'bg-white text-[#14161F] shadow-xs ring-1 ring-black/[0.06]'
+                    : 'text-gray-600 hover:bg-white/60 hover:text-[#14161F]'
                 }`}
               >
                 {locale === 'nl' ? 'Algemeen (Alle)' : 'Shared (All)'}
@@ -957,32 +957,33 @@ export function ComposerView({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => setActiveScope(plat)}
-                    className={`min-h-[40px] px-3.5 rounded-lg border text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                    title={isCustom ? (locale === 'nl' ? 'Aangepast' : 'Custom') : undefined}
+                    className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-all ${
                       isActive
-                        ? 'bg-white border-[#D94E00] text-[#14161F] shadow-[inset_0_-2px_0_#D94E00]'
-                        : 'bg-white/70 border-gray-200 text-gray-700 hover:bg-white'
+                        ? 'bg-white text-[#14161F] shadow-xs ring-1 ring-black/[0.06]'
+                        : 'text-gray-600 hover:bg-white/60 hover:text-[#14161F]'
                     }`}
                   >
-                    <PlatformIcon platform={plat} size={15} />
                     <span>{label}</span>
                     {isCustom && (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#FFF3EC] text-[#D94E00]">
-                        {locale === 'nl' ? 'Aangepast' : 'Custom'}
-                      </span>
+                      <span
+                        aria-label={locale === 'nl' ? 'Aangepast' : 'Custom'}
+                        className="h-1.5 w-1.5 rounded-full bg-[#D94E00]"
+                      />
                     )}
                   </button>
                 );
               })}
             </div>
 
-            <div className="p-5 space-y-5">
+            <div className="p-5 sm:p-6 space-y-5">
               {/* Header for Per-Platform Tab: Post Type + Reset to Shared */}
               {!isSharedScope && activePlatformState && (
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div className="flex-1 min-w-[220px]">
                     <label
                       htmlFor={`type-${activeScope}`}
-                      className="block text-xs font-semibold text-gray-700 mb-1.5"
+                      className="block text-xs font-semibold text-gray-600 mb-1.5"
                     >
                       {t.postTypeLabel} ({activeScope.charAt(0).toUpperCase() + activeScope.slice(1)})
                     </label>
@@ -992,7 +993,7 @@ export function ComposerView({
                       onChange={(e) =>
                         handleChangePostType(activeScope, e.target.value as PlatformPostType)
                       }
-                      className="w-full min-h-[42px] px-3 rounded-lg border border-gray-300 bg-white text-sm font-medium text-[#14161F]"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-black/[0.1] bg-white text-sm font-medium text-[#14161F]"
                     >
                       {POST_TYPE_OPTIONS[activeScope].map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -1012,9 +1013,9 @@ export function ComposerView({
                           return next;
                         })
                       }
-                      className="min-h-[42px] px-3 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[42px] px-3.5 rounded-xl border border-black/[0.08] text-xs font-semibold text-gray-600 hover:bg-[#F3F2EE] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
+                      <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
                       <span>{locale === 'nl' ? 'Herstel naar algemeen' : 'Reset to shared'}</span>
                     </button>
                   )}
@@ -1024,7 +1025,7 @@ export function ComposerView({
               {/* Shared OR Platform-Specific Media Uploader */}
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-semibold text-gray-700">
+                  <span className="text-xs font-semibold text-gray-600">
                     {isSharedScope
                       ? t.mediaTitle
                       : `${locale === 'nl' ? 'Media voor' : 'Media for'} ${
@@ -1069,14 +1070,14 @@ export function ComposerView({
                       setIsDragging(false);
                       void handleFileChosen(e.dataTransfer.files);
                     }}
-                    className={`w-full border border-dashed rounded-lg p-5 flex flex-col items-center justify-center gap-2 text-center cursor-pointer transition-colors disabled:opacity-60 ${
+                    className={`w-full border border-dashed rounded-xl p-6 flex flex-col items-center justify-center gap-2 text-center cursor-pointer transition-colors disabled:opacity-60 ${
                       isDragging
                         ? 'border-[#D94E00] bg-[#FFF3EC]'
-                        : 'border-gray-300 bg-[#F5F5F4] hover:bg-gray-100'
+                        : 'border-black/[0.14] bg-[#F7F6F3]/70 hover:bg-[#F3F2EE]'
                     }`}
                   >
-                    <Upload className="h-5 w-5 text-gray-500" />
-                    <span className="text-sm text-gray-700 font-medium">{uploadPromptText}</span>
+                    <Upload className="h-5 w-5 text-gray-400" strokeWidth={1.5} />
+                    <span className="text-sm text-gray-600 font-medium">{uploadPromptText}</span>
                   </button>
                 ) : (
                   <div
@@ -1090,8 +1091,10 @@ export function ComposerView({
                       setIsDragging(false);
                       void handleFileChosen(e.dataTransfer.files);
                     }}
-                    className={`rounded-lg border p-3 transition-colors space-y-3 ${
-                      isDragging ? 'border-[#D94E00] bg-[#FFF3EC]' : 'border-gray-200 bg-[#F5F5F4]'
+                    className={`rounded-xl border p-3 transition-colors space-y-3 ${
+                      isDragging
+                        ? 'border-[#D94E00] bg-[#FFF3EC]'
+                        : 'border-black/[0.07] bg-[#F7F6F3]/70'
                     }`}
                   >
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
@@ -1101,10 +1104,10 @@ export function ComposerView({
                           onClick={() =>
                             setSlideIdxByScope((prev) => ({ ...prev, [activeScope]: idx }))
                           }
-                          className={`group relative rounded-lg border bg-white overflow-hidden cursor-pointer ${
+                          className={`group relative rounded-xl border bg-white overflow-hidden cursor-pointer transition-all ${
                             activeSlideIndex === idx
                               ? 'border-[#D94E00] ring-1 ring-[#D94E00]'
-                              : 'border-gray-200'
+                              : 'border-black/[0.08]'
                           }`}
                         >
                           <div className="h-24 bg-[#0E0F12] flex items-center justify-center overflow-hidden">
@@ -1116,15 +1119,15 @@ export function ComposerView({
                                 className="h-full w-full object-cover"
                               />
                             ) : item.mediaType === 'video' ? (
-                              <Film className="h-6 w-6 text-orange-400" />
+                              <Film className="h-6 w-6 text-orange-400" strokeWidth={1.5} />
                             ) : item.mediaType === 'document' ? (
-                              <FileText className="h-6 w-6 text-orange-400" />
+                              <FileText className="h-6 w-6 text-orange-400" strokeWidth={1.5} />
                             ) : (
-                              <ImageIcon className="h-6 w-6 text-orange-400" />
+                              <ImageIcon className="h-6 w-6 text-orange-400" strokeWidth={1.5} />
                             )}
                           </div>
 
-                          <span className="absolute top-1.5 left-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/75 text-white tabular-nums">
+                          <span className="absolute top-1.5 left-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-black/75 text-white tabular-nums">
                             {idx + 1}
                           </span>
 
@@ -1137,7 +1140,7 @@ export function ComposerView({
                             aria-label="Remove media"
                             className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-red-600 cursor-pointer"
                           >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                           </button>
 
                           <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[11px] text-gray-600">
@@ -1154,7 +1157,7 @@ export function ComposerView({
                                   aria-label="Move slide left"
                                   className="p-0.5 rounded hover:bg-gray-100 disabled:opacity-30 cursor-pointer"
                                 >
-                                  <ArrowLeft className="h-3 w-3" />
+                                  <ArrowLeft className="h-3 w-3" strokeWidth={1.5} />
                                 </button>
                                 <button
                                   type="button"
@@ -1166,7 +1169,7 @@ export function ComposerView({
                                   aria-label="Move slide right"
                                   className="p-0.5 rounded hover:bg-gray-100 disabled:opacity-30 cursor-pointer"
                                 >
-                                  <ArrowRight className="h-3 w-3" />
+                                  <ArrowRight className="h-3 w-3" strokeWidth={1.5} />
                                 </button>
                               </div>
                             )}
@@ -1179,9 +1182,9 @@ export function ComposerView({
                           type="button"
                           disabled={uploadingMedia}
                           onClick={() => fileInputRef.current?.click()}
-                          className="min-h-[122px] rounded-lg border border-dashed border-gray-300 bg-white hover:border-[#D94E00] hover:bg-[#FFF3EC] flex flex-col items-center justify-center gap-1.5 p-2 text-center cursor-pointer transition-colors disabled:opacity-60"
+                          className="min-h-[122px] rounded-xl border border-dashed border-black/[0.14] bg-white hover:border-[#D94E00] hover:bg-[#FFF3EC] flex flex-col items-center justify-center gap-1.5 p-2 text-center cursor-pointer transition-colors disabled:opacity-60"
                         >
-                          <Plus className="h-5 w-5 text-[#D94E00]" />
+                          <Plus className="h-5 w-5 text-[#D94E00]" strokeWidth={1.5} />
                           <span className="text-xs font-semibold text-[#14161F]">
                             {uploadingMedia
                               ? locale === 'nl'
@@ -1200,10 +1203,10 @@ export function ComposerView({
 
                     {/* Per-Slide / Per-Photo Alt Text (automatically hidden for video/PDF) */}
                     {currentSlide && currentSlide.mediaType === 'image' && (
-                      <div className="pt-2 border-t border-gray-200">
+                      <div className="pt-2 border-t border-black/[0.06]">
                         <label
                           htmlFor={`slide-alt-${activeScope}`}
-                          className="block text-xs font-semibold text-gray-700 mb-1"
+                          className="block text-xs font-semibold text-gray-600 mb-1"
                         >
                           {locale === 'nl'
                             ? `Alt-tekst voor foto ${activeSlideIndex + 1} (${currentSlide.filename})`
@@ -1221,7 +1224,7 @@ export function ComposerView({
                               ? 'Optioneel: beschrijf wat er op deze foto te zien is...'
                               : 'Optional: describe what is visible in this photo...'
                           }
-                          className="w-full min-h-[38px] px-3 rounded-lg border border-gray-300 bg-white text-xs"
+                          className="w-full min-h-[38px] px-3 rounded-xl border border-black/[0.08] bg-white text-xs"
                         />
                       </div>
                     )}
@@ -1234,7 +1237,7 @@ export function ComposerView({
                 <div>
                   <label
                     htmlFor={`doc-title-${activeScope}`}
-                    className="block text-xs font-semibold text-gray-700 mb-1.5"
+                    className="block text-xs font-semibold text-gray-600 mb-1.5"
                   >
                     {locale === 'nl' ? 'Documenttitel op LinkedIn' : 'LinkedIn Document Title'}
                   </label>
@@ -1251,7 +1254,7 @@ export function ComposerView({
                       }
                     }}
                     placeholder="Bv. Still RX20-16 Technische Fiche"
-                    className="w-full min-h-[42px] px-3 rounded-lg border border-gray-300 text-sm"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-black/[0.1] bg-white text-sm"
                   />
                 </div>
               )}
@@ -1262,7 +1265,7 @@ export function ComposerView({
                   <div>
                     <label
                       htmlFor={`caption-${activeScope}`}
-                      className="block text-xs font-semibold text-gray-700 mb-1.5"
+                      className="block text-xs font-semibold text-gray-600 mb-1.5"
                     >
                       {isSharedScope
                         ? locale === 'nl'
@@ -1286,9 +1289,9 @@ export function ComposerView({
                           updateOverride(activeScope, (cur) => ({ ...cur, caption: val }));
                         }
                       }}
-                      className="w-full p-3 rounded-lg border border-gray-300 bg-white text-sm text-[#14161F] leading-relaxed"
+                      className="w-full p-3.5 rounded-xl border border-black/[0.1] bg-white text-sm text-[#14161F] leading-relaxed"
                     />
-                    <div className="text-right text-xs text-gray-500 mt-1 tabular-nums">
+                    <div className="text-right text-xs text-gray-400 mt-1 tabular-nums">
                       {(isSharedScope ? shared.caption : activePlatformState!.caption).length}
                       {!isSharedScope ? ` / ${CHAR_LIMITS[activeScope]}` : ''}
                     </div>
@@ -1298,7 +1301,7 @@ export function ComposerView({
                     <div>
                       <label
                         htmlFor={`extra-${activeScope}`}
-                        className="block text-xs font-semibold text-gray-700 mb-1.5"
+                        className="block text-xs font-semibold text-gray-600 mb-1.5"
                       >
                         {activeScope === 'instagram'
                           ? t.igTags
@@ -1313,13 +1316,13 @@ export function ComposerView({
                         onChange={(e) =>
                           updateOverride(activeScope, (cur) => ({ ...cur, extra: e.target.value }))
                         }
-                        className="w-full min-h-[42px] px-3 rounded-lg border border-gray-300 text-sm"
+                        className="w-full min-h-[42px] px-3.5 rounded-xl border border-black/[0.1] bg-white text-sm"
                       />
                     </div>
                   )}
                 </>
               ) : (
-                <div className="p-3 rounded-lg bg-[#F5F5F4] border border-gray-200 text-xs text-gray-600">
+                <div className="p-3.5 rounded-xl bg-[#F3F2EE] border border-black/[0.06] text-xs text-gray-600">
                   {locale === 'nl'
                     ? 'Instagram Stories gebruiken enkel foto of video (geen feed-tekst of hashtags).'
                     : 'Instagram Stories publish media only (no feed caption or hashtags needed).'}
@@ -1327,7 +1330,7 @@ export function ComposerView({
               )}
 
               {activeWarning && (
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
                   {activeWarning}
                 </div>
               )}
@@ -1335,16 +1338,16 @@ export function ComposerView({
           </div>
 
           {/* 3. Schedule & Submit Bar */}
-          <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
+          <div className="card-calm rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex bg-[#F5F5F4] border border-gray-200 rounded-lg p-1">
+              <div className="inline-flex bg-[#F3F2EE] border border-black/[0.06] rounded-xl p-1">
                 <button
                   type="button"
                   onClick={() => setPubMode('schedule')}
-                  className={`min-h-[36px] px-3 rounded-md text-xs font-semibold cursor-pointer ${
+                  className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
                     pubMode === 'schedule'
                       ? 'bg-white text-[#14161F] shadow-xs'
-                      : 'text-gray-500'
+                      : 'text-gray-500 hover:text-[#14161F]'
                   }`}
                 >
                   {t.modeSchedule}
@@ -1352,8 +1355,10 @@ export function ComposerView({
                 <button
                   type="button"
                   onClick={() => setPubMode('now')}
-                  className={`min-h-[36px] px-3 rounded-md text-xs font-semibold cursor-pointer ${
-                    pubMode === 'now' ? 'bg-white text-[#14161F] shadow-xs' : 'text-gray-500'
+                  className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                    pubMode === 'now'
+                      ? 'bg-white text-[#14161F] shadow-xs'
+                      : 'text-gray-500 hover:text-[#14161F]'
                   }`}
                 >
                   {t.modeNow}
@@ -1367,14 +1372,14 @@ export function ComposerView({
                     value={schedDate}
                     onChange={(e) => setSchedDate(e.target.value)}
                     aria-label="Date"
-                    className="min-h-[40px] px-2.5 rounded-lg border border-gray-300 text-sm tabular-nums"
+                    className="min-h-[40px] px-3 rounded-xl border border-black/[0.1] bg-white text-sm tabular-nums"
                   />
                   <input
                     type="time"
                     value={schedTime}
                     onChange={(e) => setSchedTime(e.target.value)}
                     aria-label="Time"
-                    className="min-h-[40px] px-2.5 rounded-lg border border-gray-300 text-sm tabular-nums"
+                    className="min-h-[40px] px-3 rounded-xl border border-black/[0.1] bg-white text-sm tabular-nums"
                   />
                 </div>
               )}
@@ -1385,7 +1390,7 @@ export function ComposerView({
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleSubmit('draft')}
-                className="min-h-[44px] px-4 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-sm font-semibold text-[#14161F] cursor-pointer"
+                className="min-h-[44px] px-4 rounded-xl border border-black/[0.1] bg-white hover:bg-[#F3F2EE] text-sm font-semibold text-[#14161F] cursor-pointer transition-colors"
               >
                 {t.saveDraft}
               </button>
@@ -1393,7 +1398,7 @@ export function ComposerView({
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleSubmit(pubMode)}
-                className="min-h-[44px] px-5 rounded-lg bg-[#D94E00] hover:bg-[#BF4300] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                className="min-h-[44px] px-5 rounded-xl bg-[#D94E00] hover:bg-[#BF4300] text-white text-sm font-semibold shadow-xs cursor-pointer disabled:opacity-60 transition-colors"
               >
                 {pubMode === 'now' ? t.submitNow : t.submitSchedule}
               </button>
@@ -1401,32 +1406,30 @@ export function ComposerView({
           </div>
         </div>
 
-        {/* Right Column: Live Preview */}
-        <aside className="lg:sticky lg:top-6 bg-white border border-gray-200 rounded-xl p-5 shadow-xs">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 className="text-sm font-semibold text-[#14161F] inline-flex items-center gap-2">
-              <PlatformIcon platform={previewPlatform} size={17} />
-              <span>
-                {t.previewTitle} {previewPlatform.charAt(0).toUpperCase() + previewPlatform.slice(1)}
-              </span>
+        {/* Right Column: Sticky Live Preview (no platform icons in header) */}
+        <aside className="lg:sticky lg:top-20 card-calm rounded-2xl p-5">
+          <div className="flex items-center justify-between gap-2 mb-3.5">
+            <h2 className="text-sm font-semibold text-[#14161F]">
+              {locale === 'nl' ? 'Voorbeeld' : 'Preview'}
             </h2>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#F5F5F4] border border-gray-200 text-gray-700">
+            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#F3F2EE] border border-black/[0.06] text-gray-600">
+              {previewPlatform.charAt(0).toUpperCase() + previewPlatform.slice(1)} ·{' '}
               {previewTypeLabel}
               {previewState.media.length > 1 ? ` · ${previewState.media.length} slides` : ''}
             </span>
           </div>
 
           {isSharedScope && enabledList.length > 1 && (
-            <div className="flex gap-1.5 mb-3">
+            <div className="inline-flex w-full bg-[#F3F2EE] p-1 rounded-xl border border-black/[0.06] mb-3.5 gap-1">
               {enabledList.map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => setPreviewPlatInShared(p)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer ${
+                  className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
                     previewPlatform === p
-                      ? 'bg-[#14161F] text-white border-[#14161F]'
-                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                      ? 'bg-white text-[#14161F] shadow-xs'
+                      : 'text-gray-500 hover:text-[#14161F]'
                   }`}
                 >
                   {p.charAt(0).toUpperCase() + p.slice(1)}
@@ -1435,13 +1438,13 @@ export function ComposerView({
             </div>
           )}
 
-          <div className="border border-gray-200 rounded-lg overflow-hidden bg-white">
-            <div className="p-3 flex items-center gap-2.5 border-b border-gray-100">
+          <div className="border border-black/[0.07] rounded-xl overflow-hidden bg-white">
+            <div className="p-3.5 flex items-center gap-2.5 border-b border-black/[0.06]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/brand/goossens-icon.jpg"
                 alt="Goossens"
-                className="h-9 w-9 rounded-full object-cover border border-gray-200"
+                className="h-9 w-9 rounded-full object-cover ring-1 ring-black/10"
               />
               <div>
                 <div className="text-sm font-bold text-[#14161F]">Goossens Heftrucks BV</div>
@@ -1470,7 +1473,7 @@ export function ComposerView({
                   />
                 ) : (
                   <div className="p-6 text-center">
-                    <FileText className="h-8 w-8 text-[#D94E00] mx-auto mb-2" />
+                    <FileText className="h-8 w-8 text-[#D94E00] mx-auto mb-2" strokeWidth={1.5} />
                     <div className="text-sm font-semibold">
                       {previewState.documentTitle || previewSlide.filename}
                     </div>
@@ -1495,7 +1498,7 @@ export function ComposerView({
                       aria-label="Previous slide"
                       className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 disabled:opacity-30 cursor-pointer"
                     >
-                      <ChevronLeft className="h-4 w-4" />
+                      <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
                     </button>
                     <button
                       type="button"
@@ -1510,7 +1513,7 @@ export function ComposerView({
                       aria-label="Next slide"
                       className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 disabled:opacity-30 cursor-pointer"
                     >
-                      <ChevronRight className="h-4 w-4" />
+                      <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
                     </button>
                     <div className="absolute bottom-2.5 left-0 right-0 flex justify-center gap-1.5">
                       {previewState.media.map((m, idx) => (
