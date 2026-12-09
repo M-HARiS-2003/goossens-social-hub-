@@ -217,14 +217,13 @@ export async function publishViaBuffer(payload: PublishPayload): Promise<Publish
             : { url: m.url, title: m.filename || 'Document.pdf' },
         };
       }
+      const slideAlt = (m.altText || payload.altText || '').trim();
       return {
         image: m.bufferAssetId
           ? { id: m.bufferAssetId }
           : {
               url: m.url,
-              ...(payload.altText?.trim()
-                ? { metadata: { altText: payload.altText.trim() } }
-                : {}),
+              ...(slideAlt ? { metadata: { altText: slideAlt } } : {}),
             },
       };
     });

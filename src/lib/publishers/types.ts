@@ -11,6 +11,7 @@ export interface MediaAssetInput {
   url?: string;
   bufferAssetId?: string;
   filename?: string;
+  altText?: string;
 }
 
 export interface PublishPayload {

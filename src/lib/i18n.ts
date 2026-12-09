@@ -26,6 +26,10 @@ export interface LocalScheduledPost {
     caption: string;
     extra?: string;
     altText?: string;
+    mediaType?: 'none' | 'image' | 'carousel' | 'video' | 'document';
+    mediaUrls?: string[];
+    slides?: Array<{ url: string; filename?: string; altText?: string }>;
+    documentTitle?: string;
     externalPostId?: string;
     error?: string;
   }>;

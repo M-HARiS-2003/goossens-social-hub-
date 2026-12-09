@@ -6,12 +6,22 @@ import {
 import type { MediaAssetInput, Platform, PlatformPostType } from '@/lib/publishers/types';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 
+export interface StoredSlide {
+  url: string;
+  filename?: string;
+  altText?: string;
+}
+
 export interface StoredPlatformTarget {
   platform: Platform;
   postType: PlatformPostType;
   caption: string;
   extra?: string;
   altText?: string;
+  mediaType?: 'none' | 'image' | 'carousel' | 'video' | 'document';
+  mediaUrls?: string[];
+  slides?: StoredSlide[];
+  documentTitle?: string;
 }
 
 export interface SocialPostRow {
@@ -30,21 +40,47 @@ export interface SocialPostRow {
   updated_at: string;
 }
 
-function buildMediaInputs(
-  mediaType: SocialPostRow['media_type'],
-  mediaUrls: string[],
-  mediaLabel: string | null
+function buildMediaInputsForTarget(
+  target: StoredPlatformTarget,
+  fallbackType: SocialPostRow['media_type'],
+  fallbackUrls: string[],
+  fallbackLabel: string | null
 ): MediaAssetInput[] {
-  if (!mediaUrls || mediaUrls.length === 0 || mediaType === 'none') {
-    return [];
-  }
-  const type: MediaAssetInput['type'] =
-    mediaType === 'video' ? 'video' : mediaType === 'document' ? 'document' : 'image';
+  const effectiveType = target.mediaType ?? fallbackType;
+  if (effectiveType === 'none') return [];
 
-  return mediaUrls.map((url) => ({
-    type,
+  const assetType: MediaAssetInput['type'] =
+    effectiveType === 'video'
+      ? 'video'
+      : effectiveType === 'document'
+      ? 'document'
+      : 'image';
+
+  if (target.slides && target.slides.length > 0) {
+    return target.slides
+      .filter((s) => Boolean(s.url))
+      .map((s) => ({
+        type: assetType,
+        url: s.url,
+        filename:
+          assetType === 'document'
+            ? target.documentTitle?.trim() || s.filename || 'Document.pdf'
+            : s.filename,
+        altText: s.altText,
+      }));
+  }
+
+  const urls = target.mediaUrls && target.mediaUrls.length > 0 ? target.mediaUrls : fallbackUrls;
+  if (!urls || urls.length === 0) return [];
+
+  return urls.map((url) => ({
+    type: assetType,
     url,
-    filename: mediaLabel || undefined,
+    filename:
+      assetType === 'document'
+        ? target.documentTitle?.trim() || fallbackLabel || 'Document.pdf'
+        : fallbackLabel || undefined,
+    altText: target.altText,
   }));
 }
 
@@ -77,7 +113,6 @@ export async function dispatchPostRow(
   }
 
   const channelMap = await resolveChannelIdMap();
-  const mediaInputs = buildMediaInputs(row.media_type, row.media_urls, row.media_label);
   const results: Array<{
     platform: Platform;
     success: boolean;
@@ -89,6 +124,13 @@ export async function dispatchPostRow(
     if (onlyFailed && existingIds[target.platform]) {
       continue;
     }
+
+    const mediaInputs = buildMediaInputsForTarget(
+      target,
+      row.media_type,
+      row.media_urls,
+      row.media_label
+    );
 
     const res = await publishViaBuffer({
       postId: row.id,

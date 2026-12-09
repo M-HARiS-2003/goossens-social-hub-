@@ -8,13 +8,24 @@ import {
   type LocalScheduledPost,
   type ViewId,
 } from '@/lib/i18n';
-import type { BufferChannelInfo, PostAnalyticsItem } from '@/lib/publishers/types';
+import type { BufferChannelInfo, Platform, PostAnalyticsItem } from '@/lib/publishers/types';
 import { AnalyticsView } from './AnalyticsView';
 import { BufferConnectorDrawer } from './BufferConnectorDrawer';
 import { ComposerView } from './ComposerView';
 import { MediaView } from './MediaView';
 import { PlanningView } from './PlanningView';
 import { Sidebar } from './Sidebar';
+
+async function safeJson<T>(res: Response): Promise<T & { _rawError?: string }> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T & { _rawError?: string };
+  } catch {
+    return {
+      _rawError: `HTTP ${res.status}: ${text.replace(/<[^>]+>/g, ' ').trim().slice(0, 140)}`,
+    } as T & { _rawError?: string };
+  }
+}
 
 export function SocialHubApp() {
   const [locale, setLocale] = useState<Locale>('nl');
@@ -36,7 +47,11 @@ export function SocialHubApp() {
 
   // Supabase-backed state
   const [mediaItems, setMediaItems] = useState<LocalMediaItem[]>([]);
-  const [selectedMedia, setSelectedMedia] = useState<LocalMediaItem[]>([]);
+  const [mediaTargetPlatform, setMediaTargetPlatform] = useState<Platform>('linkedin');
+  const [pendingMediaAttachment, setPendingMediaAttachment] = useState<{
+    platform: Platform;
+    item: LocalMediaItem;
+  } | null>(null);
   const [posts, setPosts] = useState<LocalScheduledPost[]>([]);
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState<LocalScheduledPost | null>(null);
@@ -48,7 +63,7 @@ export function SocialHubApp() {
 
   useEffect(() => {
     if (!toast) return;
-    const id = setTimeout(() => setToast(null), 4000);
+    const id = setTimeout(() => setToast(null), 4500);
     return () => clearTimeout(id);
   }, [toast]);
 
@@ -58,14 +73,14 @@ export function SocialHubApp() {
         fetch('/api/media', { cache: 'no-store' }),
         fetch('/api/posts', { cache: 'no-store' }),
       ]);
-      const mediaJson = (await mediaRes.json()) as {
-        configured: boolean;
-        items: LocalMediaItem[];
-      };
-      const postsJson = (await postsRes.json()) as {
-        configured: boolean;
-        posts: LocalScheduledPost[];
-      };
+      const mediaJson = await safeJson<{
+        configured?: boolean;
+        items?: LocalMediaItem[];
+      }>(mediaRes);
+      const postsJson = await safeJson<{
+        configured?: boolean;
+        posts?: LocalScheduledPost[];
+      }>(postsRes);
       if (mediaJson.configured) setMediaItems(mediaJson.items || []);
       if (postsJson.configured) setPosts(postsJson.posts || []);
     } catch {
@@ -78,14 +93,14 @@ export function SocialHubApp() {
     setBufferError(undefined);
     try {
       const res = await fetch('/api/buffer/status', { cache: 'no-store' });
-      const data = (await res.json()) as {
-        configured: boolean;
-        channels: BufferChannelInfo[];
+      const data = await safeJson<{
+        configured?: boolean;
+        channels?: BufferChannelInfo[];
         error?: string;
-      };
+      }>(res);
       setBufferConfigured(Boolean(data.configured));
       setBufferChannels(data.channels || []);
-      setBufferError(data.error);
+      setBufferError(data.error || data._rawError);
     } catch (err) {
       setBufferError(err instanceof Error ? err.message : 'Network error');
     } finally {
@@ -98,14 +113,14 @@ export function SocialHubApp() {
     setAnalyticsError(undefined);
     try {
       const res = await fetch('/api/buffer/analytics', { cache: 'no-store' });
-      const data = (await res.json()) as {
-        configured: boolean;
-        posts: PostAnalyticsItem[];
+      const data = await safeJson<{
+        configured?: boolean;
+        posts?: PostAnalyticsItem[];
         error?: string;
-      };
+      }>(res);
       setAnalyticsConfigured(Boolean(data.configured));
       setAnalyticsPosts(data.posts || []);
-      setAnalyticsError(data.error);
+      setAnalyticsError(data.error || data._rawError);
       setAnalyticsLoaded(true);
     } catch (err) {
       setAnalyticsError(err instanceof Error ? err.message : 'Failed to fetch analytics');
@@ -129,7 +144,7 @@ export function SocialHubApp() {
     const machineRef = file.name.replace(/\.[^.]+$/, '');
     const mimeType = file.type || 'application/octet-stream';
 
-    // Try direct browser -> Supabase Storage signed URL first (bypasses Vercel 4.5 MB limit)
+    // Direct browser -> Supabase Storage signed URL (bypasses Vercel 4.5 MB limit)
     const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
     const supabaseAnon = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
 
@@ -145,15 +160,20 @@ export function SocialHubApp() {
           }),
         });
 
-        const presignData = (await presignRes.json()) as {
+        const presignData = await safeJson<{
           token?: string;
           storagePath?: string;
           publicUrl?: string;
           error?: string;
-        };
+        }>(presignRes);
 
-        if (!presignRes.ok || !presignData.token || !presignData.storagePath || !presignData.publicUrl) {
-          throw new Error(presignData.error || 'Presign failed');
+        if (
+          !presignRes.ok ||
+          !presignData.token ||
+          !presignData.storagePath ||
+          !presignData.publicUrl
+        ) {
+          throw new Error(presignData.error || presignData._rawError || 'Presign failed');
         }
 
         const client = createClient(supabaseUrl, supabaseAnon, {
@@ -181,13 +201,13 @@ export function SocialHubApp() {
             machineRef,
           }),
         });
-        const regData = (await regRes.json()) as {
+        const regData = await safeJson<{
           item?: LocalMediaItem;
           error?: string;
-        };
+        }>(regRes);
 
         if (!regRes.ok || !regData.item) {
-          throw new Error(regData.error || 'Metadata registration failed');
+          throw new Error(regData.error || regData._rawError || 'Metadata registration failed');
         }
 
         setMediaItems((prev) => [regData.item!, ...prev]);
@@ -202,25 +222,26 @@ export function SocialHubApp() {
           showToast(err instanceof Error ? err.message : 'Large file upload failed.');
           return null;
         }
-        // Small files (< 4 MB) automatically fall back to multipart upload below
       }
     }
 
+    // Small-file multipart fallback (< 4 MB)
     const form = new FormData();
     form.append('file', file);
     form.append('machineRef', machineRef);
 
     try {
       const res = await fetch('/api/media', { method: 'POST', body: form });
-      const data = (await res.json()) as {
+      const data = await safeJson<{
         configured?: boolean;
         item?: LocalMediaItem;
         error?: string;
-      };
+      }>(res);
 
       if (!res.ok || !data.item) {
         showToast(
           data.error ||
+            data._rawError ||
             (locale === 'nl'
               ? 'Upload mislukt — controleer SUPABASE_SERVICE_ROLE_KEY.'
               : 'Upload failed — check SUPABASE_SERVICE_ROLE_KEY in environment variables.')
@@ -259,7 +280,6 @@ export function SocialHubApp() {
   async function handleDeleteMedia(id: string) {
     const prevItems = mediaItems;
     setMediaItems((cur) => cur.filter((m) => m.id !== id));
-    setSelectedMedia((cur) => cur.filter((m) => m.id !== id));
 
     try {
       const res = await fetch(`/api/media?id=${encodeURIComponent(id)}`, {
@@ -279,16 +299,7 @@ export function SocialHubApp() {
     post: LocalScheduledPost,
     mode: 'draft' | 'schedule' | 'now'
   ): Promise<boolean> {
-    const mediaType: 'none' | 'image' | 'carousel' | 'video' | 'document' =
-      selectedMedia.length === 0
-        ? 'none'
-        : selectedMedia[0].mediaType === 'video'
-        ? 'video'
-        : selectedMedia[0].mediaType === 'document'
-        ? 'document'
-        : selectedMedia.length > 1
-        ? 'carousel'
-        : 'image';
+    const firstMediaType = post.platforms[0]?.mediaType || 'none';
 
     try {
       const res = await fetch('/api/posts', {
@@ -296,7 +307,7 @@ export function SocialHubApp() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: post.title,
-          mediaType,
+          mediaType: firstMediaType,
           mediaUrls: post.mediaUrls || [],
           mediaLabel: post.mediaLabel,
           platforms: post.platforms,
@@ -305,14 +316,14 @@ export function SocialHubApp() {
         }),
       });
 
-      const data = (await res.json()) as {
+      const data = await safeJson<{
         post?: LocalScheduledPost;
         error?: string;
         results?: Array<{ platform: string; success: boolean; errorMessage?: string }>;
-      };
+      }>(res);
 
       if (!res.ok || !data.post) {
-        showToast(data.error || 'Failed to save post to Supabase.');
+        showToast(data.error || data._rawError || 'Failed to save post to Supabase.');
         return false;
       }
 
@@ -359,18 +370,13 @@ export function SocialHubApp() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ onlyFailed }),
       });
-      const data = (await res.json()) as {
-        post?: {
-          id: string;
-          status: LocalScheduledPost['status'];
-          error_log?: Record<string, string>;
-          external_post_ids?: Record<string, string>;
-        };
+      const data = await safeJson<{
+        post?: { id: string };
         results?: Array<{ platform: string; success: boolean; errorMessage?: string }>;
         error?: string;
-      };
+      }>(res);
       if (!res.ok || !data.post) {
-        showToast(data.error || 'Dispatch failed.');
+        showToast(data.error || data._rawError || 'Dispatch failed.');
         return;
       }
 
@@ -407,12 +413,6 @@ export function SocialHubApp() {
   }
 
   function handleEditDraft(post: LocalScheduledPost) {
-    if (post.mediaUrls && post.mediaUrls.length > 0) {
-      const matched = post.mediaUrls
-        .map((url) => mediaItems.find((m) => m.publicUrl === url))
-        .filter((m): m is LocalMediaItem => Boolean(m));
-      if (matched.length > 0) setSelectedMedia(matched);
-    }
     setEditingDraft(post);
     setActiveView('compose');
     showToast(
@@ -424,6 +424,10 @@ export function SocialHubApp() {
 
   const clearEditingDraft = useCallback(() => {
     setEditingDraft(null);
+  }, []);
+
+  const clearPendingMedia = useCallback(() => {
+    setPendingMediaAttachment(null);
   }, []);
 
   return (
@@ -456,19 +460,23 @@ export function SocialHubApp() {
       />
 
       <main className="flex-1 p-5 sm:p-8 pb-24 md:pb-12 max-w-[1280px] w-full mx-auto">
-        {activeView === 'compose' && (
+        {/* Keep ComposerView mounted so switching to Media Library & back never loses work */}
+        <div className={activeView === 'compose' ? '' : 'hidden'}>
           <ComposerView
             locale={locale}
-            selectedMedia={selectedMedia}
             initialDraft={editingDraft}
             onClearDraft={clearEditingDraft}
-            onSelectMedia={setSelectedMedia}
+            pendingMediaAttachment={pendingMediaAttachment}
+            onConsumePendingMedia={clearPendingMedia}
             onUploadSingleFile={uploadSingleFileToSupabase}
-            onGoToMedia={() => setActiveView('media')}
+            onOpenMediaForPlatform={(plat) => {
+              setMediaTargetPlatform(plat);
+              setActiveView('media');
+            }}
             onSavePost={handleSavePost}
             onToast={showToast}
           />
-        )}
+        </div>
 
         {activeView === 'planning' && (
           <PlanningView
@@ -488,17 +496,7 @@ export function SocialHubApp() {
             onUploadFiles={(files) => void handleUploadMediaFiles(files)}
             onDeleteItem={(id) => void handleDeleteMedia(id)}
             onUseItem={(item) => {
-              if (item.mediaType === 'image') {
-                setSelectedMedia((prev) => {
-                  const images = prev.filter((m) => m.mediaType === 'image');
-                  if (images.some((m) => m.id === item.id) || images.length >= 10) {
-                    return images;
-                  }
-                  return [...images, item];
-                });
-              } else {
-                setSelectedMedia([item]);
-              }
+              setPendingMediaAttachment({ platform: mediaTargetPlatform, item });
               setActiveView('compose');
             }}
           />
