@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import {
   type Locale,
   type LocalMediaItem,
@@ -125,9 +126,89 @@ export function SocialHubApp() {
   }, [activeView, analyticsLoaded, analyticsLoading, loadAnalytics]);
 
   async function uploadSingleFileToSupabase(file: File): Promise<LocalMediaItem | null> {
+    const machineRef = file.name.replace(/\.[^.]+$/, '');
+    const mimeType = file.type || 'application/octet-stream';
+
+    // Try direct browser -> Supabase Storage signed URL first (bypasses Vercel 4.5 MB limit)
+    const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+    const supabaseAnon = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+
+    if (supabaseUrl && supabaseAnon) {
+      try {
+        const presignRes = await fetch('/api/media/presign', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filename: file.name,
+            mimeType,
+            fileSizeBytes: file.size,
+          }),
+        });
+
+        const presignData = (await presignRes.json()) as {
+          token?: string;
+          storagePath?: string;
+          publicUrl?: string;
+          error?: string;
+        };
+
+        if (!presignRes.ok || !presignData.token || !presignData.storagePath || !presignData.publicUrl) {
+          throw new Error(presignData.error || 'Presign failed');
+        }
+
+        const client = createClient(supabaseUrl, supabaseAnon, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { error: uploadError } = await client.storage
+          .from('social-media')
+          .uploadToSignedUrl(presignData.storagePath, presignData.token, file, {
+            contentType: mimeType,
+          });
+
+        if (uploadError) {
+          throw new Error(uploadError.message);
+        }
+
+        const regRes = await fetch('/api/media', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filename: file.name,
+            storagePath: presignData.storagePath,
+            publicUrl: presignData.publicUrl,
+            mimeType,
+            fileSizeBytes: file.size,
+            machineRef,
+          }),
+        });
+        const regData = (await regRes.json()) as {
+          item?: LocalMediaItem;
+          error?: string;
+        };
+
+        if (!regRes.ok || !regData.item) {
+          throw new Error(regData.error || 'Metadata registration failed');
+        }
+
+        setMediaItems((prev) => [regData.item!, ...prev]);
+        showToast(
+          locale === 'nl'
+            ? 'Bestand opgeslagen in Supabase Storage.'
+            : 'Uploaded to Supabase Storage.'
+        );
+        return regData.item;
+      } catch (err) {
+        if (file.size >= 4 * 1024 * 1024) {
+          showToast(err instanceof Error ? err.message : 'Large file upload failed.');
+          return null;
+        }
+        // Small files (< 4 MB) automatically fall back to multipart upload below
+      }
+    }
+
     const form = new FormData();
     form.append('file', file);
-    form.append('machineRef', file.name.replace(/\.[^.]+$/, ''));
+    form.append('machineRef', machineRef);
 
     try {
       const res = await fetch('/api/media', { method: 'POST', body: form });

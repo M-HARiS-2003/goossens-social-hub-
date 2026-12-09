@@ -62,11 +62,89 @@ export async function POST(request: Request) {
     );
   }
 
+  const contentTypeHeader = request.headers.get('content-type') || '';
+
+  // Path A: Register metadata for a file already uploaded directly via /api/media/presign
+  if (contentTypeHeader.includes('application/json')) {
+    let body: {
+      filename?: string;
+      storagePath?: string;
+      publicUrl?: string;
+      mimeType?: string;
+      fileSizeBytes?: number;
+      machineRef?: string;
+    };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+    }
+
+    const filename = String(body.filename || '').trim();
+    const storagePath = String(body.storagePath || '').trim();
+    const publicUrl = String(body.publicUrl || '').trim();
+    const mimeType = String(body.mimeType || 'application/octet-stream').trim();
+    const fileSizeBytes = Number(body.fileSizeBytes || 0);
+    const machineRef = String(
+      body.machineRef || filename.replace(/\.[^.]+$/, '')
+    ).trim();
+
+    if (!filename || !storagePath || !publicUrl) {
+      return NextResponse.json(
+        { error: 'Missing filename, storagePath, or publicUrl.' },
+        { status: 400 }
+      );
+    }
+
+    const isVideo = mimeType.startsWith('video/');
+    const isPdf = mimeType === 'application/pdf' || filename.toLowerCase().endsWith('.pdf');
+    const mediaType: 'image' | 'video' | 'document' = isVideo
+      ? 'video'
+      : isPdf
+      ? 'document'
+      : 'image';
+
+    try {
+      const supabase = getSupabaseAdmin();
+      const { data: inserted, error: dbError } = await supabase
+        .from('media_library')
+        .insert({
+          filename,
+          storage_path: storagePath,
+          public_url: publicUrl,
+          media_type: mediaType,
+          mime_type: mimeType,
+          file_size_bytes: fileSizeBytes,
+          machine_ref: machineRef,
+        })
+        .select('*')
+        .single();
+
+      if (dbError || !inserted) {
+        return NextResponse.json(
+          { error: dbError?.message || 'Failed to save media_library record.' },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json(
+        { configured: true, item: mapDbItem(inserted as Record<string, unknown>) },
+        { status: 201 }
+      );
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : 'Failed to save metadata.' },
+        { status: 500 }
+      );
+    }
+  }
+
+  // Path B: Direct multipart upload fallback (small files < 4.5 MB)
   let formData: FormData;
   try {
     formData = await request.formData();
   } catch {
-    return NextResponse.json({ error: 'Expected multipart/form-data.' }, { status: 400 });
+    return NextResponse.json({ error: 'Expected multipart/form-data or application/json.' }, { status: 400 });
   }
 
   const file = formData.get('file');
