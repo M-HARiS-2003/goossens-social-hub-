@@ -10,6 +10,7 @@ import {
   Film,
   Image as ImageIcon,
   Plus,
+  RotateCcw,
   Sparkles,
   Upload,
   X,
@@ -27,8 +28,15 @@ export interface PlatformSlide extends LocalMediaItem {
   altText: string;
 }
 
-interface PlatformComposerState {
-  enabled: boolean;
+export type ComposerScope = 'shared' | Platform;
+
+interface SharedComposerState {
+  media: PlatformSlide[];
+  caption: string;
+  documentTitle: string;
+}
+
+interface PlatformOverrideState {
   postType: PlatformPostType;
   media: PlatformSlide[];
   caption: string;
@@ -40,10 +48,10 @@ interface ComposerViewProps {
   locale: Locale;
   initialDraft?: LocalScheduledPost | null;
   onClearDraft?: () => void;
-  pendingMediaAttachment?: { platform: Platform; item: LocalMediaItem } | null;
+  pendingMediaAttachment?: { scope: ComposerScope; item: LocalMediaItem } | null;
   onConsumePendingMedia?: () => void;
   onUploadSingleFile: (file: File) => Promise<LocalMediaItem | null>;
-  onOpenMediaForPlatform: (platform: Platform) => void;
+  onOpenMediaForScope: (scope: ComposerScope) => void;
   onSavePost: (post: LocalScheduledPost, mode: 'draft' | 'schedule' | 'now') => Promise<boolean>;
   onToast: (msg: string) => void;
 }
@@ -72,58 +80,56 @@ const POST_TYPE_OPTIONS: Record<
   ],
 };
 
+const DEFAULT_EXTRA: Record<Platform, string> = {
+  linkedin: 'https://www.goossensheftrucks.be/aanbod/',
+  facebook: 'Lochristi · 09 356 39 69',
+  instagram: '#goossensheftrucks #heftruck #still #ep #lochristi',
+};
+
 const CHAR_LIMITS: Record<Platform, number> = {
   linkedin: 3000,
   facebook: 63206,
   instagram: 2200,
 };
 
-function createDefaultComposers(): Record<Platform, PlatformComposerState> {
-  return {
-    linkedin: {
-      enabled: true,
-      postType: 'standard' as LinkedInPostType,
-      media: [],
-      caption: '',
-      extra: 'https://www.goossensheftrucks.be/aanbod/',
-      documentTitle: '',
-    },
-    facebook: {
-      enabled: true,
-      postType: 'post' as FacebookPostType,
-      media: [],
-      caption: '',
-      extra: 'Lochristi · 09 356 39 69',
-      documentTitle: '',
-    },
-    instagram: {
-      enabled: true,
-      postType: 'post' as InstagramPostType,
-      media: [],
-      caption: '',
-      extra: '#goossensheftrucks #heftruck #still #ep #lochristi',
-      documentTitle: '',
-    },
-  };
+function inferPostTypeFromMedia(plat: Platform, media: PlatformSlide[]): PlatformPostType {
+  if (media.length === 0) {
+    return plat === 'linkedin' ? ('standard' as LinkedInPostType) : ('post' as FacebookPostType | InstagramPostType);
+  }
+  if (media[0].mediaType === 'video') {
+    return plat === 'linkedin' ? 'video' : 'reel';
+  }
+  if (media[0].mediaType === 'document') {
+    return plat === 'linkedin' ? 'document' : 'post';
+  }
+  if (media.length > 1) {
+    if (plat === 'instagram') return 'carousel';
+    if (plat === 'facebook') return 'album';
+  }
+  return plat === 'linkedin' ? 'standard' : 'post';
 }
 
-function getAcceptForPlatformType(plat: Platform, postType: PlatformPostType): string {
-  if (plat === 'linkedin' && postType === 'document') return 'application/pdf,.pdf';
+function getAcceptForScope(scope: ComposerScope, postType?: PlatformPostType): string {
+  if (scope === 'shared') {
+    return 'image/*,video/mp4,video/quicktime,application/pdf,.pdf';
+  }
+  if (scope === 'linkedin' && postType === 'document') return 'application/pdf,.pdf';
   if (postType === 'video' || postType === 'reel') return 'video/mp4,video/quicktime';
   if (
-    (plat === 'instagram' && (postType === 'post' || postType === 'carousel')) ||
-    (plat === 'facebook' && postType === 'album')
+    (scope === 'instagram' && (postType === 'post' || postType === 'carousel')) ||
+    (scope === 'facebook' && postType === 'album')
   ) {
     return 'image/*';
   }
   return 'image/*,video/mp4,video/quicktime';
 }
 
-function isMultiMode(plat: Platform, postType: PlatformPostType): boolean {
+function isMultiAllowed(scope: ComposerScope, postType?: PlatformPostType): boolean {
+  if (scope === 'shared') return true;
   return (
-    (plat === 'instagram' && postType === 'carousel') ||
-    (plat === 'facebook' && postType === 'album') ||
-    (plat === 'linkedin' && postType === 'standard')
+    (scope === 'instagram' && postType === 'carousel') ||
+    (scope === 'facebook' && postType === 'album') ||
+    (scope === 'linkedin' && postType === 'standard')
   );
 }
 
@@ -134,18 +140,33 @@ export function ComposerView({
   pendingMediaAttachment,
   onConsumePendingMedia,
   onUploadSingleFile,
-  onOpenMediaForPlatform,
+  onOpenMediaForScope,
   onSavePost,
   onToast,
 }: ComposerViewProps) {
   const t = COPY[locale].compose;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [activeTab, setActiveTab] = useState<Platform>('linkedin');
-  const [composers, setComposers] = useState<Record<Platform, PlatformComposerState>>(
-    createDefaultComposers
-  );
-  const [selectedSlideByPlat, setSelectedSlideByPlat] = useState<Record<Platform, number>>({
+  // 1. Standalone platform selection (never combined with tab buttons)
+  const [enabled, setEnabled] = useState<Record<Platform, boolean>>({
+    linkedin: true,
+    facebook: true,
+    instagram: true,
+  });
+
+  // 2. Active composer tab ('shared' default, or a ticked platform)
+  const [activeScope, setActiveScope] = useState<ComposerScope>('shared');
+  const [previewPlatInShared, setPreviewPlatInShared] = useState<Platform>('linkedin');
+
+  // 3. Shared master state + optional per-platform overrides
+  const [shared, setShared] = useState<SharedComposerState>({
+    media: [],
+    caption: '',
+    documentTitle: '',
+  });
+  const [overrides, setOverrides] = useState<Partial<Record<Platform, PlatformOverrideState>>>({});
+  const [slideIdxByScope, setSlideIdxByScope] = useState<Record<ComposerScope, number>>({
+    shared: 0,
     linkedin: 0,
     facebook: 0,
     instagram: 0,
@@ -164,187 +185,236 @@ export function ComposerView({
   const [isDragging, setIsDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Restore saved draft into independent platform states
+  const enabledList = (['linkedin', 'facebook', 'instagram'] as Platform[]).filter(
+    (p) => enabled[p]
+  );
+
+  // Keep preview channel valid when platforms are toggled
+  useEffect(() => {
+    if (activeScope !== 'shared' && !enabled[activeScope]) {
+      setActiveScope('shared');
+    }
+    if (!enabled[previewPlatInShared] && enabledList.length > 0) {
+      setPreviewPlatInShared(enabledList[0]);
+    }
+  }, [enabled, activeScope, previewPlatInShared, enabledList]);
+
+  function resolvePlatform(plat: Platform): PlatformOverrideState {
+    const ov = overrides[plat];
+    if (ov) return ov;
+    return {
+      postType: inferPostTypeFromMedia(plat, shared.media),
+      media: shared.media,
+      caption: shared.caption,
+      extra: DEFAULT_EXTRA[plat],
+      documentTitle: shared.documentTitle,
+    };
+  }
+
+  // Restore saved draft
   useEffect(() => {
     if (!initialDraft) return;
-    setComposers(() => {
-      const base = createDefaultComposers();
-      (['linkedin', 'facebook', 'instagram'] as Platform[]).forEach((p) => {
-        base[p].enabled = false;
-      });
+    const nextEnabled: Record<Platform, boolean> = {
+      linkedin: false,
+      facebook: false,
+      instagram: false,
+    };
+    const nextOverrides: Partial<Record<Platform, PlatformOverrideState>> = {};
 
-      for (const p of initialDraft.platforms || []) {
-        const slides: PlatformSlide[] = (p.slides || []).map((s, idx) => ({
-          id: `draft_slide_${p.platform}_${idx}_${Date.now()}`,
-          filename: s.filename || `Slide ${idx + 1}`,
-          machineRef: initialDraft.title,
-          mediaType:
-            p.mediaType === 'video'
-              ? 'video'
-              : p.mediaType === 'document'
-              ? 'document'
-              : 'image',
-          mimeType:
-            p.mediaType === 'video'
-              ? 'video/mp4'
-              : p.mediaType === 'document'
-              ? 'application/pdf'
-              : 'image/jpeg',
-          sizeLabel: 'Saved',
-          publicUrl: s.url,
-          previewUrl: p.mediaType === 'document' ? undefined : s.url,
-          createdAt: initialDraft.createdAt,
-          altText: s.altText || p.altText || '',
-        }));
+    for (const p of initialDraft.platforms || []) {
+      nextEnabled[p.platform] = true;
+      const slides: PlatformSlide[] = (p.slides || []).map((s, idx) => ({
+        id: `draft_slide_${p.platform}_${idx}_${Date.now()}`,
+        filename: s.filename || `Slide ${idx + 1}`,
+        machineRef: initialDraft.title,
+        mediaType:
+          p.mediaType === 'video'
+            ? 'video'
+            : p.mediaType === 'document'
+            ? 'document'
+            : 'image',
+        mimeType:
+          p.mediaType === 'video'
+            ? 'video/mp4'
+            : p.mediaType === 'document'
+            ? 'application/pdf'
+            : 'image/jpeg',
+        sizeLabel: 'Saved',
+        publicUrl: s.url,
+        previewUrl: p.mediaType === 'document' ? undefined : s.url,
+        createdAt: initialDraft.createdAt,
+        altText: s.altText || p.altText || '',
+      }));
 
-        base[p.platform] = {
-          enabled: true,
-          postType: p.postType,
-          media: slides,
-          caption: p.caption || '',
-          extra: p.extra ?? base[p.platform].extra,
-          documentTitle: p.documentTitle || '',
-        };
-      }
-      return base;
-    });
-
-    if (initialDraft.platforms?.[0]?.platform) {
-      setActiveTab(initialDraft.platforms[0].platform);
+      nextOverrides[p.platform] = {
+        postType: p.postType,
+        media: slides,
+        caption: p.caption || '',
+        extra: p.extra ?? DEFAULT_EXTRA[p.platform],
+        documentTitle: p.documentTitle || '',
+      };
     }
+
+    const firstPlat = initialDraft.platforms?.[0]?.platform;
+    setEnabled(nextEnabled);
+    if (firstPlat && nextOverrides[firstPlat]) {
+      setShared({
+        media: nextOverrides[firstPlat]!.media,
+        caption: nextOverrides[firstPlat]!.caption,
+        documentTitle: nextOverrides[firstPlat]!.documentTitle,
+      });
+    }
+    setOverrides(nextOverrides);
+    setActiveScope('shared');
     onClearDraft?.();
   }, [initialDraft, onClearDraft]);
 
-  // Attach asset picked from Media Library directly into the requesting platform
+  // Consume media item picked from Media Library
   useEffect(() => {
     if (!pendingMediaAttachment) return;
-    const { platform, item } = pendingMediaAttachment;
+    const { scope, item } = pendingMediaAttachment;
+    const slide: PlatformSlide = { ...item, altText: '' };
 
-    setComposers((prev) => {
-      const current = prev[platform];
-      const slide: PlatformSlide = { ...item, altText: '' };
-      let nextMedia: PlatformSlide[];
-      let nextPostType = current.postType;
-
-      if (item.mediaType === 'video') {
-        nextMedia = [slide];
-        nextPostType = platform === 'linkedin' ? 'video' : 'reel';
-      } else if (item.mediaType === 'document') {
-        nextMedia = [slide];
-        if (platform === 'linkedin') nextPostType = 'document';
-      } else if (isMultiMode(platform, current.postType)) {
-        const existingImages = current.media.filter((m) => m.mediaType === 'image');
-        if (
-          existingImages.some((m) => m.id === item.id) ||
-          existingImages.length >= MAX_CAROUSEL_SLIDES
-        ) {
-          nextMedia = existingImages;
+    if (scope === 'shared') {
+      setShared((prev) => {
+        let nextMedia: PlatformSlide[];
+        if (item.mediaType === 'video' || item.mediaType === 'document') {
+          nextMedia = [slide];
         } else {
-          nextMedia = [...existingImages, slide];
+          const imgs = prev.media.filter((m) => m.mediaType === 'image');
+          nextMedia =
+            imgs.some((m) => m.id === item.id) || imgs.length >= MAX_CAROUSEL_SLIDES
+              ? imgs
+              : [...imgs, slide];
         }
-      } else {
-        nextMedia = [slide];
-      }
-
-      return {
-        ...prev,
-        [platform]: {
-          ...current,
-          postType: nextPostType,
+        return {
+          ...prev,
           media: nextMedia,
           documentTitle:
-            item.mediaType === 'document' && !current.documentTitle
+            item.mediaType === 'document' && !prev.documentTitle
               ? item.machineRef
-              : current.documentTitle,
-        },
-      };
-    });
+              : prev.documentTitle,
+        };
+      });
+    } else {
+      setOverrides((prev) => {
+        const base = prev[scope] || resolvePlatform(scope);
+        let nextMedia: PlatformSlide[];
+        let nextType = base.postType;
 
-    setActiveTab(platform);
+        if (item.mediaType === 'video') {
+          nextMedia = [slide];
+          nextType = scope === 'linkedin' ? 'video' : 'reel';
+        } else if (item.mediaType === 'document') {
+          nextMedia = [slide];
+          if (scope === 'linkedin') nextType = 'document';
+        } else if (isMultiAllowed(scope, base.postType)) {
+          const imgs = base.media.filter((m) => m.mediaType === 'image');
+          nextMedia =
+            imgs.some((m) => m.id === item.id) || imgs.length >= MAX_CAROUSEL_SLIDES
+              ? imgs
+              : [...imgs, slide];
+        } else {
+          nextMedia = [slide];
+        }
+
+        return {
+          ...prev,
+          [scope]: {
+            ...base,
+            postType: nextType,
+            media: nextMedia,
+            documentTitle:
+              item.mediaType === 'document' && !base.documentTitle
+                ? item.machineRef
+                : base.documentTitle,
+          },
+        };
+      });
+    }
+
+    setActiveScope(scope);
     onConsumePendingMedia?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingMediaAttachment, onConsumePendingMedia]);
 
-  function updateComposer(plat: Platform, patch: Partial<PlatformComposerState>) {
-    setComposers((prev) => ({
-      ...prev,
-      [plat]: { ...prev[plat], ...patch },
-    }));
+  function updateOverride(plat: Platform, updater: (cur: PlatformOverrideState) => PlatformOverrideState) {
+    setOverrides((prev) => {
+      const current = prev[plat] || resolvePlatform(plat);
+      return {
+        ...prev,
+        [plat]: updater(current),
+      };
+    });
   }
 
   function handleChangePostType(plat: Platform, nextType: PlatformPostType) {
-    setComposers((prev) => {
-      const current = prev[plat];
-      // Filter incompatible media silently or keep compatible items
-      let nextMedia = current.media;
+    updateOverride(plat, (cur) => {
+      let nextMedia = cur.media;
       if (plat === 'linkedin' && nextType === 'document') {
-        nextMedia = current.media.filter((m) => m.mediaType === 'document').slice(0, 1);
+        nextMedia = cur.media.filter((m) => m.mediaType === 'document').slice(0, 1);
       } else if (nextType === 'video' || nextType === 'reel') {
-        nextMedia = current.media.filter((m) => m.mediaType === 'video').slice(0, 1);
+        nextMedia = cur.media.filter((m) => m.mediaType === 'video').slice(0, 1);
       } else if (
         (plat === 'instagram' && (nextType === 'post' || nextType === 'carousel')) ||
         (plat === 'facebook' && nextType === 'album')
       ) {
-        nextMedia = current.media.filter((m) => m.mediaType === 'image');
+        nextMedia = cur.media.filter((m) => m.mediaType === 'image');
         if (nextType === 'post') nextMedia = nextMedia.slice(0, 1);
       }
-
-      return {
-        ...prev,
-        [plat]: {
-          ...current,
-          postType: nextType,
-          media: nextMedia,
-        },
-      };
+      return { ...cur, postType: nextType, media: nextMedia };
     });
-    setSelectedSlideByPlat((prev) => ({ ...prev, [plat]: 0 }));
+    setSlideIdxByScope((prev) => ({ ...prev, [plat]: 0 }));
   }
 
   async function handleFileChosen(files: FileList | null) {
     if (!files || files.length === 0) return;
-    const plat = activeTab;
-    const currentType = composers[plat].postType;
-    const allowMultiple = isMultiMode(plat, currentType);
+    const scope = activeScope;
+    const targetState = scope === 'shared' ? null : resolvePlatform(scope);
+    const allowMultiple = isMultiAllowed(scope, targetState?.postType);
     const chosen = allowMultiple ? Array.from(files) : [files[0]];
 
     setUploadingMedia(true);
     try {
+      const existingMedia = scope === 'shared' ? shared.media : targetState!.media;
       let currentImages = allowMultiple
-        ? composers[plat].media.filter((m) => m.mediaType === 'image')
+        ? existingMedia.filter((m) => m.mediaType === 'image')
         : [];
 
       for (const file of chosen) {
         const isVideo = file.type.startsWith('video/');
         const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
-        // Enforce format expectations for the selected post type
-        if (plat === 'linkedin' && currentType === 'document' && !isPdf) {
-          onToast(
-            locale === 'nl'
-              ? 'Kies een .pdf bestand voor LinkedIn Document (PDF).'
-              : 'Select a .pdf file for LinkedIn Document (PDF).'
-          );
-          continue;
-        }
-        if ((currentType === 'video' || currentType === 'reel') && !isVideo) {
-          onToast(
-            locale === 'nl'
-              ? 'Kies een MP4- of MOV-video voor dit berichttype.'
-              : 'Select an MP4 or MOV video for this post type.'
-          );
-          continue;
-        }
-        if (
-          ((plat === 'instagram' && (currentType === 'post' || currentType === 'carousel')) ||
-            (plat === 'facebook' && currentType === 'album')) &&
-          (isVideo || isPdf)
-        ) {
-          onToast(
-            locale === 'nl'
-              ? 'Dit berichttype ondersteunt enkel foto’s (JPG/PNG/WEBP).'
-              : 'This post type only accepts photos (JPG/PNG/WEBP).'
-          );
-          continue;
+        if (scope !== 'shared' && targetState) {
+          if (scope === 'linkedin' && targetState.postType === 'document' && !isPdf) {
+            onToast(
+              locale === 'nl'
+                ? 'Kies een .pdf bestand voor LinkedIn Document (PDF).'
+                : 'Select a .pdf file for LinkedIn Document (PDF).'
+            );
+            continue;
+          }
+          if ((targetState.postType === 'video' || targetState.postType === 'reel') && !isVideo) {
+            onToast(
+              locale === 'nl'
+                ? 'Kies een MP4- of MOV-video voor dit berichttype.'
+                : 'Select an MP4 or MOV video for this post type.'
+            );
+            continue;
+          }
+          if (
+            ((scope === 'instagram' &&
+              (targetState.postType === 'post' || targetState.postType === 'carousel')) ||
+              (scope === 'facebook' && targetState.postType === 'album')) &&
+            (isVideo || isPdf)
+          ) {
+            onToast(
+              locale === 'nl'
+                ? 'Dit berichttype ondersteunt enkel foto’s (JPG/PNG/WEBP).'
+                : 'This post type only accepts photos (JPG/PNG/WEBP).'
+            );
+            continue;
+          }
         }
 
         if (!isVideo && !isPdf && allowMultiple && currentImages.length >= MAX_CAROUSEL_SLIDES) {
@@ -362,31 +432,47 @@ export function ComposerView({
         const slide: PlatformSlide = { ...uploaded, altText: '' };
 
         if (uploaded.mediaType === 'video' || uploaded.mediaType === 'document') {
-          updateComposer(plat, {
-            media: [slide],
-            documentTitle:
-              uploaded.mediaType === 'document' && !composers[plat].documentTitle
-                ? uploaded.machineRef
-                : composers[plat].documentTitle,
-          });
-          setSelectedSlideByPlat((prev) => ({ ...prev, [plat]: 0 }));
+          if (scope === 'shared') {
+            setShared((prev) => ({
+              ...prev,
+              media: [slide],
+              documentTitle:
+                uploaded.mediaType === 'document' && !prev.documentTitle
+                  ? uploaded.machineRef
+                  : prev.documentTitle,
+            }));
+          } else {
+            updateOverride(scope, (cur) => ({
+              ...cur,
+              media: [slide],
+              documentTitle:
+                uploaded.mediaType === 'document' && !cur.documentTitle
+                  ? uploaded.machineRef
+                  : cur.documentTitle,
+            }));
+          }
+          setSlideIdxByScope((prev) => ({ ...prev, [scope]: 0 }));
           return;
         }
 
         if (allowMultiple) {
           currentImages = [...currentImages, slide];
-        } else {
-          updateComposer(plat, { media: [slide] });
-          setSelectedSlideByPlat((prev) => ({ ...prev, [plat]: 0 }));
+        } else if (scope !== 'shared') {
+          updateOverride(scope, (cur) => ({ ...cur, media: [slide] }));
+          setSlideIdxByScope((prev) => ({ ...prev, [scope]: 0 }));
           return;
         }
       }
 
-      if (allowMultiple && currentImages.length > 0) {
-        updateComposer(plat, { media: currentImages });
-        setSelectedSlideByPlat((prev) => ({
+      if (currentImages.length > 0) {
+        if (scope === 'shared') {
+          setShared((prev) => ({ ...prev, media: currentImages }));
+        } else {
+          updateOverride(scope, (cur) => ({ ...cur, media: currentImages }));
+        }
+        setSlideIdxByScope((prev) => ({
           ...prev,
-          [plat]: Math.max(0, currentImages.length - 1),
+          [scope]: Math.max(0, currentImages.length - 1),
         }));
       }
     } finally {
@@ -395,36 +481,54 @@ export function ComposerView({
     }
   }
 
-  function removeSlide(plat: Platform, id: string) {
-    const next = composers[plat].media.filter((m) => m.id !== id);
-    updateComposer(plat, { media: next });
-    setSelectedSlideByPlat((prev) => ({
-      ...prev,
-      [plat]: Math.min(prev[plat], Math.max(0, next.length - 1)),
-    }));
+  function removeSlide(scope: ComposerScope, id: string) {
+    if (scope === 'shared') {
+      const next = shared.media.filter((m) => m.id !== id);
+      setShared((prev) => ({ ...prev, media: next }));
+      setSlideIdxByScope((prev) => ({
+        ...prev,
+        shared: Math.min(prev.shared, Math.max(0, next.length - 1)),
+      }));
+    } else {
+      updateOverride(scope, (cur) => {
+        const next = cur.media.filter((m) => m.id !== id);
+        setSlideIdxByScope((p) => ({
+          ...p,
+          [scope]: Math.min(p[scope], Math.max(0, next.length - 1)),
+        }));
+        return { ...cur, media: next };
+      });
+    }
   }
 
-  function moveSlide(plat: Platform, index: number, direction: -1 | 1) {
-    const list = composers[plat].media;
+  function moveSlide(scope: ComposerScope, index: number, direction: -1 | 1) {
+    const currentList = scope === 'shared' ? shared.media : resolvePlatform(scope).media;
     const target = index + direction;
-    if (target < 0 || target >= list.length) return;
-    const next = [...list];
+    if (target < 0 || target >= currentList.length) return;
+    const next = [...currentList];
     const [moved] = next.splice(index, 1);
     next.splice(target, 0, moved);
-    updateComposer(plat, { media: next });
-    setSelectedSlideByPlat((prev) => ({ ...prev, [plat]: target }));
+
+    if (scope === 'shared') {
+      setShared((prev) => ({ ...prev, media: next }));
+    } else {
+      updateOverride(scope, (cur) => ({ ...cur, media: next }));
+    }
+    setSlideIdxByScope((prev) => ({ ...prev, [scope]: target }));
   }
 
-  function updateSlideAltText(plat: Platform, slideIndex: number, altText: string) {
-    setComposers((prev) => {
-      const media = prev[plat].media.map((s, idx) =>
-        idx === slideIndex ? { ...s, altText } : s
-      );
-      return {
+  function updateSlideAltText(scope: ComposerScope, slideIndex: number, altText: string) {
+    if (scope === 'shared') {
+      setShared((prev) => ({
         ...prev,
-        [plat]: { ...prev[plat], media },
-      };
-    });
+        media: prev.media.map((s, idx) => (idx === slideIndex ? { ...s, altText } : s)),
+      }));
+    } else {
+      updateOverride(scope, (cur) => ({
+        ...cur,
+        media: cur.media.map((s, idx) => (idx === slideIndex ? { ...s, altText } : s)),
+      }));
+    }
   }
 
   async function handleGenerateAiDraft() {
@@ -458,9 +562,24 @@ export function ComposerView({
         return;
       }
 
-      updateComposer('linkedin', { caption: data.captions.linkedin });
-      updateComposer('facebook', { caption: data.captions.facebook });
-      updateComposer('instagram', { caption: data.captions.instagram });
+      if (activeScope === 'shared') {
+        setShared((prev) => ({ ...prev, caption: data.captions!.linkedin }));
+        setOverrides((prev) => {
+          const next = { ...prev };
+          (['linkedin', 'facebook', 'instagram'] as Platform[]).forEach((p) => {
+            if (enabled[p]) {
+              const base = next[p] || resolvePlatform(p);
+              next[p] = { ...base, caption: data.captions![p] };
+            }
+          });
+          return next;
+        });
+      } else {
+        updateOverride(activeScope, (cur) => ({
+          ...cur,
+          caption: data.captions![activeScope],
+        }));
+      }
 
       if (typeof data.usedThisMonth === 'number' && typeof data.monthlyCap === 'number') {
         setAiUsageLabel(`${data.usedThisMonth} / ${data.monthlyCap}`);
@@ -485,37 +604,9 @@ export function ComposerView({
     }
   }
 
-  function handleSyncCaptionToEnabled() {
-    const text = composers[activeTab].caption;
-    setComposers((prev) => {
-      const next = { ...prev };
-      (['linkedin', 'facebook', 'instagram'] as Platform[]).forEach((p) => {
-        if (next[p].enabled) {
-          next[p] = { ...next[p], caption: text };
-        }
-      });
-      return next;
-    });
-    onToast(
-      locale === 'nl'
-        ? 'Tekst gekopieerd naar alle ingeschakelde kanalen.'
-        : 'Copied caption to all enabled channels.'
-    );
-  }
-
-  function getMediaTypeForComposer(c: PlatformComposerState): 'none' | 'image' | 'carousel' | 'video' | 'document' {
-    if (c.media.length === 0) return 'none';
-    if (c.media[0].mediaType === 'video') return 'video';
-    if (c.media[0].mediaType === 'document') return 'document';
-    if (c.media.length > 1) return 'carousel';
-    return 'image';
-  }
-
-  function validatePlatform(plat: Platform, c: PlatformComposerState): string | null {
+  function validatePlatform(plat: Platform, c: PlatformOverrideState): string | null {
     if (plat === 'instagram') {
-      if (c.media.length === 0) {
-        return t.igWarn;
-      }
+      if (c.media.length === 0) return t.igWarn;
       if (c.postType === 'carousel' && c.media.filter((m) => m.mediaType === 'image').length < 2) {
         return locale === 'nl'
           ? 'Instagram Carrousel vereist minstens 2 foto’s.'
@@ -555,20 +646,30 @@ export function ComposerView({
     return null;
   }
 
+  function getMediaTypeForSlides(media: PlatformSlide[]): 'none' | 'image' | 'carousel' | 'video' | 'document' {
+    if (media.length === 0) return 'none';
+    if (media[0].mediaType === 'video') return 'video';
+    if (media[0].mediaType === 'document') return 'document';
+    if (media.length > 1) return 'carousel';
+    return 'image';
+  }
+
   async function handleSubmit(mode: 'draft' | 'schedule' | 'now') {
-    const enabledPlatforms = (['linkedin', 'facebook', 'instagram'] as Platform[]).filter(
-      (p) => composers[p].enabled
-    );
-    if (enabledPlatforms.length === 0) {
+    if (enabledList.length === 0) {
       onToast(locale === 'nl' ? 'Selecteer minstens 1 kanaal.' : 'Select at least 1 channel.');
       return;
     }
 
+    const resolvedTargets = enabledList.map((plat) => ({
+      plat,
+      state: resolvePlatform(plat),
+    }));
+
     if (mode !== 'draft') {
-      for (const plat of enabledPlatforms) {
-        const err = validatePlatform(plat, composers[plat]);
+      for (const { plat, state } of resolvedTargets) {
+        const err = validatePlatform(plat, state);
         if (err) {
-          setActiveTab(plat);
+          setActiveScope(plat);
           onToast(err);
           return;
         }
@@ -582,102 +683,125 @@ export function ComposerView({
         ? new Date().toISOString()
         : null;
 
-    const primaryComposer = composers[activeTab].enabled
-      ? composers[activeTab]
-      : composers[enabledPlatforms[0]];
-
     const allUrls = Array.from(
       new Set(
-        enabledPlatforms.flatMap((p) =>
-          composers[p].media.map((m) => m.publicUrl).filter((u): u is string => Boolean(u))
+        resolvedTargets.flatMap((t) =>
+          t.state.media.map((m) => m.publicUrl).filter((u): u is string => Boolean(u))
         )
       )
     );
 
-    const mediaSummaryParts = enabledPlatforms.map((p) => {
-      const m = composers[p].media;
-      if (m.length === 0) return `${p}: tekst`;
-      if (m.length > 1) return `${p}: ${m.length} slides`;
-      return `${p}: ${m[0].filename}`;
-    });
+    const mediaSummary =
+      shared.media.length > 0 && Object.keys(overrides).length === 0
+        ? shared.media.length > 1
+          ? `${shared.media.length} slides`
+          : shared.media[0].filename
+        : resolvedTargets
+            .map(({ plat, state }) =>
+              state.media.length === 0
+                ? `${plat}: tekst`
+                : state.media.length > 1
+                ? `${plat}: ${state.media.length} slides`
+                : `${plat}: ${state.media[0].filename}`
+            )
+            .join(' · ');
 
     const newPost: LocalScheduledPost = {
       id: `post_${Date.now()}`,
       title:
-        primaryComposer.media[0]?.machineRef ||
-        primaryComposer.caption.slice(0, 48) ||
+        shared.media[0]?.machineRef ||
+        resolvedTargets[0].state.media[0]?.machineRef ||
+        shared.caption.slice(0, 48) ||
+        resolvedTargets[0].state.caption.slice(0, 48) ||
         'Goossens bericht',
       scheduledAt,
       status: mode === 'draft' ? 'draft' : mode === 'now' ? 'published' : 'scheduled',
-      mediaLabel: mediaSummaryParts.join(' · '),
+      mediaLabel: mediaSummary || (locale === 'nl' ? 'Alleen tekst' : 'Text only'),
       mediaUrls: allUrls,
       createdAt: new Date().toISOString(),
-      platforms: enabledPlatforms.map((p) => {
-        const c = composers[p];
-        const mType = getMediaTypeForComposer(c);
-        return {
-          platform: p,
-          postType: c.postType,
-          caption: c.caption,
-          extra: c.extra,
-          altText: c.media[0]?.altText || '',
-          mediaType: mType,
-          mediaUrls: c.media.map((s) => s.publicUrl).filter((u): u is string => Boolean(u)),
-          slides: c.media
-            .filter((s) => Boolean(s.publicUrl))
-            .map((s) => ({
-              url: s.publicUrl!,
-              filename: s.filename,
-              altText: s.altText,
-            })),
-          documentTitle: c.documentTitle,
-        };
-      }),
+      platforms: resolvedTargets.map(({ plat, state }) => ({
+        platform: plat,
+        postType: state.postType,
+        caption: state.caption,
+        extra: state.extra,
+        altText: state.media[0]?.altText || '',
+        mediaType: getMediaTypeForSlides(state.media),
+        mediaUrls: state.media.map((s) => s.publicUrl).filter((u): u is string => Boolean(u)),
+        slides: state.media
+          .filter((s) => Boolean(s.publicUrl))
+          .map((s) => ({
+            url: s.publicUrl!,
+            filename: s.filename,
+            altText: s.altText,
+          })),
+        documentTitle: state.documentTitle,
+      })),
     };
 
     setSubmitting(true);
     try {
       const ok = await onSavePost(newPost, mode);
       if (ok && mode !== 'draft') {
-        setComposers(createDefaultComposers());
-        setSelectedSlideByPlat({ linkedin: 0, facebook: 0, instagram: 0 });
+        setShared({ media: [], caption: '', documentTitle: '' });
+        setOverrides({});
+        setActiveScope('shared');
+        setSlideIdxByScope({ shared: 0, linkedin: 0, facebook: 0, instagram: 0 });
       }
     } finally {
       setSubmitting(false);
     }
   }
 
-  const current = composers[activeTab];
+  // Active editor view helpers
+  const isSharedScope = activeScope === 'shared';
+  const activePlatformState = !isSharedScope ? resolvePlatform(activeScope) : null;
+  const activeMedia = isSharedScope ? shared.media : activePlatformState!.media;
   const activeSlideIndex = Math.min(
-    selectedSlideByPlat[activeTab] || 0,
-    Math.max(0, current.media.length - 1)
+    slideIdxByScope[activeScope] || 0,
+    Math.max(0, activeMedia.length - 1)
   );
-  const currentSlide = current.media[activeSlideIndex] || null;
-  const allowMultiple = isMultiMode(activeTab, current.postType);
-  const acceptAttr = getAcceptForPlatformType(activeTab, current.postType);
-  const isStory = activeTab === 'instagram' && current.postType === 'story';
-  const isDocument = activeTab === 'linkedin' && current.postType === 'document';
-  const isVideoType = current.postType === 'video' || current.postType === 'reel';
-  const isImageList =
-    (activeTab === 'instagram' && current.postType === 'carousel') ||
-    (activeTab === 'facebook' && current.postType === 'album') ||
-    (activeTab === 'linkedin' && current.postType === 'standard');
-
+  const currentSlide = activeMedia[activeSlideIndex] || null;
+  const allowMultiple = isMultiAllowed(activeScope, activePlatformState?.postType);
+  const acceptAttr = getAcceptForScope(activeScope, activePlatformState?.postType);
   const canAddMoreSlides =
     allowMultiple &&
-    current.media.length > 0 &&
-    current.media.every((m) => m.mediaType === 'image') &&
-    current.media.length < MAX_CAROUSEL_SLIDES;
+    activeMedia.length > 0 &&
+    activeMedia.every((m) => m.mediaType === 'image') &&
+    activeMedia.length < MAX_CAROUSEL_SLIDES;
 
-  const isVerticalPreview =
-    currentSlide?.mediaType === 'video' ||
-    current.postType === 'reel' ||
-    current.postType === 'story';
+  const showDocumentTitle =
+    (isSharedScope && shared.media[0]?.mediaType === 'document') ||
+    (activeScope === 'linkedin' && activePlatformState?.postType === 'document');
 
-  const currentTypeLabel =
-    POST_TYPE_OPTIONS[activeTab].find((o) => o.value === current.postType)?.[locale] || '';
+  const isStory = activeScope === 'instagram' && activePlatformState?.postType === 'story';
+  const isVideoType =
+    !isSharedScope &&
+    (activePlatformState?.postType === 'video' || activePlatformState?.postType === 'reel');
 
-  const validationWarning = current.enabled ? validatePlatform(activeTab, current) : null;
+  const activeWarning =
+    !isSharedScope && activePlatformState
+      ? validatePlatform(activeScope, activePlatformState)
+      : null;
+
+  // Live Preview resolution
+  const previewPlatform: Platform =
+    activeScope === 'shared'
+      ? enabled[previewPlatInShared]
+        ? previewPlatInShared
+        : enabledList[0] || 'linkedin'
+      : activeScope;
+  const previewState = resolvePlatform(previewPlatform);
+  const previewSlideIdx = Math.min(
+    slideIdxByScope[activeScope === 'shared' ? 'shared' : previewPlatform] || 0,
+    Math.max(0, previewState.media.length - 1)
+  );
+  const previewSlide = previewState.media[previewSlideIdx] || null;
+  const previewIsVertical =
+    previewSlide?.mediaType === 'video' ||
+    previewState.postType === 'reel' ||
+    previewState.postType === 'story';
+  const previewTypeLabel =
+    POST_TYPE_OPTIONS[previewPlatform].find((o) => o.value === previewState.postType)?.[locale] || '';
 
   const uploadPromptText = (() => {
     if (uploadingMedia) {
@@ -685,32 +809,32 @@ export function ComposerView({
         ? 'Bezig met uploaden naar Supabase...'
         : 'Uploading to Supabase Storage...';
     }
-    if (isDocument) {
+    if (isSharedScope) {
       return locale === 'nl'
-        ? 'Sleep of kies een PDF-bestand (brochure / fiche) voor LinkedIn'
-        : 'Drop or select a PDF document for LinkedIn';
+        ? 'Sleep of kies foto’s (max 10), een MP4-video (tot 50 MB) of een PDF'
+        : 'Drop or select photos (up to 10), an MP4 video (up to 50 MB), or a PDF';
+    }
+    if (activeScope === 'linkedin' && activePlatformState?.postType === 'document') {
+      return locale === 'nl'
+        ? 'Sleep of kies een PDF-bestand voor LinkedIn Document (PDF)'
+        : 'Drop or select a PDF file for LinkedIn Document (PDF)';
     }
     if (isVideoType) {
       return locale === 'nl'
         ? 'Sleep of kies een MP4/MOV-video (tot 50 MB)'
         : 'Drop or select an MP4/MOV video (up to 50 MB)';
     }
-    if (activeTab === 'instagram' && current.postType === 'carousel') {
+    if (activeScope === 'instagram' && activePlatformState?.postType === 'carousel') {
       return locale === 'nl'
-        ? 'Sleep of kies tot 10 foto’s voor je Instagram Carrousel (elk met eigen alt-tekst)'
-        : 'Drop or select up to 10 photos for your Instagram Carousel (each with its own alt text)';
-    }
-    if (activeTab === 'facebook' && current.postType === 'album') {
-      return locale === 'nl'
-        ? 'Sleep of kies meerdere foto’s voor je Facebook Foto-album'
-        : 'Drop or select multiple photos for your Facebook Photo Album';
+        ? 'Sleep of kies tot 10 foto’s voor je Instagram Carrousel'
+        : 'Drop or select up to 10 photos for your Instagram Carousel';
     }
     return t.mediaDrop;
   })();
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 mb-6 border-b border-gray-200">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 mb-5 border-b border-gray-200">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#14161F]">{t.title}</h1>
           <p className="text-sm text-gray-500 mt-1">{t.subtitle}</p>
@@ -720,8 +844,43 @@ export function ComposerView({
         </span>
       </div>
 
+      {/* 1. Standalone Channel Selector (Zero Accidental Unchecks) */}
+      <div className="bg-white border border-gray-200 rounded-xl p-4 mb-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-gray-700">
+            {locale === 'nl' ? 'Kies kanalen voor dit bericht:' : 'Select channels for this post:'}
+          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {(['linkedin', 'facebook', 'instagram'] as Platform[]).map((plat) => {
+              const label = plat.charAt(0).toUpperCase() + plat.slice(1);
+              const isOn = enabled[plat];
+              return (
+                <label
+                  key={plat}
+                  className={`min-h-[40px] px-3.5 rounded-lg border flex items-center gap-2 text-sm font-semibold cursor-pointer transition-colors ${
+                    isOn
+                      ? 'border-[#14161F] bg-[#F5F5F4] text-[#14161F]'
+                      : 'border-gray-200 bg-white text-gray-400 hover:text-gray-600'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isOn}
+                    onChange={(e) =>
+                      setEnabled((prev) => ({ ...prev, [plat]: e.target.checked }))
+                    }
+                    className="h-4 w-4 accent-[#D94E00] cursor-pointer"
+                  />
+                  <span>{label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)] gap-6 items-start">
-        {/* Left Column: Independent Per-Platform Composers */}
+        {/* Left Column */}
         <div className="flex flex-col gap-5">
           {/* Collapsible AI Helper */}
           <details className="bg-[#F5F5F4] border border-gray-200 rounded-xl px-4 py-3">
@@ -753,93 +912,119 @@ export function ComposerView({
             </div>
           </details>
 
-          {/* Platform Switcher + Adaptive Independent Composer */}
+          {/* 2. Hybrid Composer Card: Shared Default + Ticked Per-Platform Adaptive Tabs */}
           <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
-            <div className="grid grid-cols-3 gap-2 p-3 bg-[#F5F5F4] border-b border-gray-200">
-              {(['linkedin', 'facebook', 'instagram'] as Platform[]).map((plat) => {
-                const label = plat.charAt(0).toUpperCase() + plat.slice(1);
-                const isActive = activeTab === plat;
-                const c = composers[plat];
-                const typeShort =
-                  POST_TYPE_OPTIONS[plat].find((o) => o.value === c.postType)?.[locale].split(' ')[0] ||
-                  '';
+            {/* Pure Navigation Tabs (never toggle checkboxes) */}
+            <div
+              className="flex flex-wrap items-center gap-2 p-3 bg-[#F5F5F4] border-b border-gray-200"
+              role="tablist"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isSharedScope}
+                onClick={() => setActiveScope('shared')}
+                className={`min-h-[40px] px-3.5 rounded-lg border text-xs sm:text-sm font-semibold cursor-pointer transition-colors ${
+                  isSharedScope
+                    ? 'bg-white border-[#D94E00] text-[#14161F] shadow-[inset_0_-2px_0_#D94E00]'
+                    : 'bg-white/70 border-gray-200 text-gray-600 hover:bg-white'
+                }`}
+              >
+                {locale === 'nl' ? 'Algemeen (Alle)' : 'Shared (All)'}
+              </button>
 
+              {enabledList.map((plat) => {
+                const label = plat.charAt(0).toUpperCase() + plat.slice(1);
+                const isActive = activeScope === plat;
+                const isCustom = Boolean(overrides[plat]);
                 return (
-                  <div
+                  <button
                     key={plat}
-                    onClick={() => setActiveTab(plat)}
+                    type="button"
                     role="tab"
                     aria-selected={isActive}
-                    className={`min-h-[48px] px-3 py-2 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                    onClick={() => setActiveScope(plat)}
+                    className={`min-h-[40px] px-3.5 rounded-lg border text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
                       isActive
-                        ? 'bg-white border-[#D94E00] shadow-[inset_0_-2px_0_#D94E00]'
-                        : 'bg-white/70 border-gray-200 hover:bg-white'
-                    } ${!c.enabled ? 'opacity-65' : ''}`}
+                        ? 'bg-white border-[#D94E00] text-[#14161F] shadow-[inset_0_-2px_0_#D94E00]'
+                        : 'bg-white/70 border-gray-200 text-gray-700 hover:bg-white'
+                    }`}
                   >
-                    <label
-                      className="flex items-center gap-2 text-sm font-semibold text-[#14161F] cursor-pointer min-w-0"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={c.enabled}
-                        onChange={(e) => updateComposer(plat, { enabled: e.target.checked })}
-                        className="h-4 w-4 accent-[#D94E00] cursor-pointer shrink-0"
-                      />
-                      <span onClick={() => setActiveTab(plat)} className="truncate">
-                        {label}
+                    <span>{label}</span>
+                    {isCustom && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#FFF3EC] text-[#D94E00]">
+                        {locale === 'nl' ? 'Aangepast' : 'Custom'}
                       </span>
-                    </label>
-                    <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#F5F5F4] text-gray-600 shrink-0 tabular-nums">
-                      {typeShort}
-                      {c.media.length > 1 ? ` (${c.media.length})` : ''}
-                    </span>
-                  </div>
+                    )}
+                  </button>
                 );
               })}
             </div>
 
-            {/* Active Platform's Dedicated Adaptive Composer */}
             <div className="p-5 space-y-5">
-              {/* 1. Post Type Selector */}
-              <div>
-                <label
-                  htmlFor={`type-${activeTab}`}
-                  className="block text-xs font-semibold text-gray-700 mb-1.5"
-                >
-                  {t.postTypeLabel} ({activeTab.charAt(0).toUpperCase() + activeTab.slice(1)})
-                </label>
-                <select
-                  id={`type-${activeTab}`}
-                  value={current.postType}
-                  onChange={(e) =>
-                    handleChangePostType(activeTab, e.target.value as PlatformPostType)
-                  }
-                  className="w-full min-h-[42px] px-3 rounded-lg border border-gray-300 bg-white text-sm font-medium text-[#14161F]"
-                >
-                  {POST_TYPE_OPTIONS[activeTab].map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt[locale]}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {/* Header for Per-Platform Tab: Post Type + Reset to Shared */}
+              {!isSharedScope && activePlatformState && (
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div className="flex-1 min-w-[220px]">
+                    <label
+                      htmlFor={`type-${activeScope}`}
+                      className="block text-xs font-semibold text-gray-700 mb-1.5"
+                    >
+                      {t.postTypeLabel} ({activeScope.charAt(0).toUpperCase() + activeScope.slice(1)})
+                    </label>
+                    <select
+                      id={`type-${activeScope}`}
+                      value={activePlatformState.postType}
+                      onChange={(e) =>
+                        handleChangePostType(activeScope, e.target.value as PlatformPostType)
+                      }
+                      className="w-full min-h-[42px] px-3 rounded-lg border border-gray-300 bg-white text-sm font-medium text-[#14161F]"
+                    >
+                      {POST_TYPE_OPTIONS[activeScope].map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt[locale]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-              {/* 2. Platform-Specific Media Uploader & Per-Slide Controls */}
+                  {overrides[activeScope] && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOverrides((prev) => {
+                          const next = { ...prev };
+                          delete next[activeScope];
+                          return next;
+                        })
+                      }
+                      className="min-h-[42px] px-3 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>{locale === 'nl' ? 'Herstel naar algemeen' : 'Reset to shared'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Shared OR Platform-Specific Media Uploader */}
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <span className="text-xs font-semibold text-gray-700">
-                    {locale === 'nl' ? 'Media voor' : 'Media for'}{' '}
-                    {activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
-                    {isImageList && current.media.length > 0 && (
+                    {isSharedScope
+                      ? t.mediaTitle
+                      : `${locale === 'nl' ? 'Media voor' : 'Media for'} ${
+                          activeScope.charAt(0).toUpperCase() + activeScope.slice(1)
+                        }`}
+                    {activeMedia.length > 1 && (
                       <span className="ml-1.5 text-[#D94E00] tabular-nums">
-                        ({current.media.length} / {MAX_CAROUSEL_SLIDES})
+                        ({activeMedia.length} / {MAX_CAROUSEL_SLIDES})
                       </span>
                     )}
                   </span>
                   <button
                     type="button"
-                    onClick={() => onOpenMediaForPlatform(activeTab)}
+                    onClick={() => onOpenMediaForScope(activeScope)}
                     className="text-xs font-semibold text-[#D94E00] hover:underline cursor-pointer"
                   >
                     {t.mediaFromLib}
@@ -855,7 +1040,7 @@ export function ComposerView({
                   onChange={(e) => void handleFileChosen(e.target.files)}
                 />
 
-                {current.media.length === 0 ? (
+                {activeMedia.length === 0 ? (
                   <button
                     type="button"
                     disabled={uploadingMedia}
@@ -896,11 +1081,11 @@ export function ComposerView({
                     }`}
                   >
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-                      {current.media.map((item, idx) => (
+                      {activeMedia.map((item, idx) => (
                         <div
                           key={item.id}
                           onClick={() =>
-                            setSelectedSlideByPlat((prev) => ({ ...prev, [activeTab]: idx }))
+                            setSlideIdxByScope((prev) => ({ ...prev, [activeScope]: idx }))
                           }
                           className={`group relative rounded-lg border bg-white overflow-hidden cursor-pointer ${
                             activeSlideIndex === idx
@@ -933,7 +1118,7 @@ export function ComposerView({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              removeSlide(activeTab, item.id);
+                              removeSlide(activeScope, item.id);
                             }}
                             aria-label="Remove media"
                             className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-red-600 cursor-pointer"
@@ -943,14 +1128,14 @@ export function ComposerView({
 
                           <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[11px] text-gray-600">
                             <span className="truncate font-medium">{item.filename}</span>
-                            {current.media.length > 1 && (
+                            {activeMedia.length > 1 && (
                               <div className="flex items-center gap-0.5 shrink-0">
                                 <button
                                   type="button"
                                   disabled={idx === 0}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    moveSlide(activeTab, idx, -1);
+                                    moveSlide(activeScope, idx, -1);
                                   }}
                                   aria-label="Move slide left"
                                   className="p-0.5 rounded hover:bg-gray-100 disabled:opacity-30 cursor-pointer"
@@ -959,10 +1144,10 @@ export function ComposerView({
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={idx === current.media.length - 1}
+                                  disabled={idx === activeMedia.length - 1}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    moveSlide(activeTab, idx, 1);
+                                    moveSlide(activeScope, idx, 1);
                                   }}
                                   aria-label="Move slide right"
                                   className="p-0.5 rounded hover:bg-gray-100 disabled:opacity-30 cursor-pointer"
@@ -993,34 +1178,34 @@ export function ComposerView({
                               : 'Add slide'}
                           </span>
                           <span className="text-[11px] text-gray-500 tabular-nums">
-                            {current.media.length} / {MAX_CAROUSEL_SLIDES}
+                            {activeMedia.length} / {MAX_CAROUSEL_SLIDES}
                           </span>
                         </button>
                       )}
                     </div>
 
-                    {/* Per-Slide Alt Text Input (for image slides, e.g. 10 distinct Alt Texts on IG Carousel) */}
+                    {/* Per-Slide / Per-Photo Alt Text (automatically hidden for video/PDF) */}
                     {currentSlide && currentSlide.mediaType === 'image' && (
                       <div className="pt-2 border-t border-gray-200">
                         <label
-                          htmlFor={`slide-alt-${activeTab}`}
+                          htmlFor={`slide-alt-${activeScope}`}
                           className="block text-xs font-semibold text-gray-700 mb-1"
                         >
                           {locale === 'nl'
-                            ? `Alt-tekst voor slide ${activeSlideIndex + 1} (${currentSlide.filename})`
-                            : `Alt text for slide ${activeSlideIndex + 1} (${currentSlide.filename})`}
+                            ? `Alt-tekst voor foto ${activeSlideIndex + 1} (${currentSlide.filename})`
+                            : `Alt text for photo ${activeSlideIndex + 1} (${currentSlide.filename})`}
                         </label>
                         <input
-                          id={`slide-alt-${activeTab}`}
+                          id={`slide-alt-${activeScope}`}
                           type="text"
                           value={currentSlide.altText}
                           onChange={(e) =>
-                            updateSlideAltText(activeTab, activeSlideIndex, e.target.value)
+                            updateSlideAltText(activeScope, activeSlideIndex, e.target.value)
                           }
                           placeholder={
                             locale === 'nl'
-                              ? 'Beschrijf wat er op deze foto te zien is...'
-                              : 'Describe what is visible on this slide...'
+                              ? 'Optioneel: beschrijf wat er op deze foto te zien is...'
+                              : 'Optional: describe what is visible in this photo...'
                           }
                           className="w-full min-h-[38px] px-3 rounded-lg border border-gray-300 bg-white text-xs"
                         />
@@ -1030,90 +1215,90 @@ export function ComposerView({
                 )}
               </div>
 
-              {/* 3. Adaptive Format-Specific Fields */}
-              {isDocument && (
+              {/* Document Title (shown when PDF is attached in Shared or LinkedIn Document mode) */}
+              {showDocumentTitle && (
                 <div>
                   <label
-                    htmlFor="li-doc-title"
+                    htmlFor={`doc-title-${activeScope}`}
                     className="block text-xs font-semibold text-gray-700 mb-1.5"
                   >
                     {locale === 'nl' ? 'Documenttitel op LinkedIn' : 'LinkedIn Document Title'}
                   </label>
                   <input
-                    id="li-doc-title"
+                    id={`doc-title-${activeScope}`}
                     type="text"
-                    value={current.documentTitle}
-                    onChange={(e) => updateComposer('linkedin', { documentTitle: e.target.value })}
+                    value={isSharedScope ? shared.documentTitle : activePlatformState!.documentTitle}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (isSharedScope) {
+                        setShared((prev) => ({ ...prev, documentTitle: val }));
+                      } else {
+                        updateOverride(activeScope, (cur) => ({ ...cur, documentTitle: val }));
+                      }
+                    }}
                     placeholder="Bv. Still RX20-16 Technische Fiche"
                     className="w-full min-h-[42px] px-3 rounded-lg border border-gray-300 text-sm"
                   />
                 </div>
               )}
 
-              {/* Caption & Hashtags (hidden for Instagram Story which is media-only) */}
+              {/* Caption & Extra Fields (hidden on Instagram Story) */}
               {!isStory ? (
                 <>
                   <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label
-                        htmlFor={`caption-${activeTab}`}
-                        className="text-xs font-semibold text-gray-700"
-                      >
-                        {activeTab === 'instagram' && current.postType === 'carousel'
-                          ? locale === 'nl'
-                            ? 'Carrousel beschrijving (gedeeld voor alle slides)'
-                            : 'Carousel caption (shared across slides)'
-                          : t.captionLabel}
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleSyncCaptionToEnabled}
-                        className="text-xs font-semibold text-[#D94E00] hover:underline cursor-pointer"
-                      >
-                        {t.syncAll}
-                      </button>
-                    </div>
+                    <label
+                      htmlFor={`caption-${activeScope}`}
+                      className="block text-xs font-semibold text-gray-700 mb-1.5"
+                    >
+                      {isSharedScope
+                        ? locale === 'nl'
+                          ? 'Algemene beschrijving (voor alle geselecteerde kanalen)'
+                          : 'Shared description (used across selected channels)'
+                        : activeScope === 'instagram' && activePlatformState?.postType === 'carousel'
+                        ? locale === 'nl'
+                          ? 'Carrousel beschrijving (gedeeld voor alle slides)'
+                          : 'Carousel caption (shared across slides)'
+                        : t.captionLabel}
+                    </label>
                     <textarea
-                      id={`caption-${activeTab}`}
+                      id={`caption-${activeScope}`}
                       rows={5}
-                      value={current.caption}
-                      onChange={(e) => updateComposer(activeTab, { caption: e.target.value })}
+                      value={isSharedScope ? shared.caption : activePlatformState!.caption}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (isSharedScope) {
+                          setShared((prev) => ({ ...prev, caption: val }));
+                        } else {
+                          updateOverride(activeScope, (cur) => ({ ...cur, caption: val }));
+                        }
+                      }}
                       className="w-full p-3 rounded-lg border border-gray-300 bg-white text-sm text-[#14161F] leading-relaxed"
                     />
                     <div className="text-right text-xs text-gray-500 mt-1 tabular-nums">
-                      {current.caption.length} / {CHAR_LIMITS[activeTab]}
+                      {(isSharedScope ? shared.caption : activePlatformState!.caption).length}
+                      {!isSharedScope ? ` / ${CHAR_LIMITS[activeScope]}` : ''}
                     </div>
                   </div>
 
-                  {activeTab === 'instagram' ? (
+                  {!isSharedScope && activePlatformState && (
                     <div>
                       <label
-                        htmlFor="ig-tags"
+                        htmlFor={`extra-${activeScope}`}
                         className="block text-xs font-semibold text-gray-700 mb-1.5"
                       >
-                        {t.igTags}
+                        {activeScope === 'instagram'
+                          ? t.igTags
+                          : activeScope === 'linkedin'
+                          ? t.liExtra
+                          : t.fbExtra}
                       </label>
                       <input
-                        id="ig-tags"
+                        id={`extra-${activeScope}`}
                         type="text"
-                        value={current.extra}
-                        onChange={(e) => updateComposer('instagram', { extra: e.target.value })}
-                        className="w-full min-h-[42px] px-3 rounded-lg border border-gray-300 text-sm"
-                      />
-                    </div>
-                  ) : (
-                    <div>
-                      <label
-                        htmlFor={`extra-${activeTab}`}
-                        className="block text-xs font-semibold text-gray-700 mb-1.5"
-                      >
-                        {activeTab === 'linkedin' ? t.liExtra : t.fbExtra}
-                      </label>
-                      <input
-                        id={`extra-${activeTab}`}
-                        type="text"
-                        value={current.extra}
-                        onChange={(e) => updateComposer(activeTab, { extra: e.target.value })}
+                        value={activePlatformState.extra}
+                        onChange={(e) =>
+                          updateOverride(activeScope, (cur) => ({ ...cur, extra: e.target.value }))
+                        }
                         className="w-full min-h-[42px] px-3 rounded-lg border border-gray-300 text-sm"
                       />
                     </div>
@@ -1127,15 +1312,15 @@ export function ComposerView({
                 </div>
               )}
 
-              {validationWarning && (
+              {activeWarning && (
                 <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                  {validationWarning}
+                  {activeWarning}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Step 3: Schedule & Submit Bar */}
+          {/* 3. Schedule & Submit Bar */}
           <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <div className="inline-flex bg-[#F5F5F4] border border-gray-200 rounded-lg p-1">
@@ -1202,17 +1387,36 @@ export function ComposerView({
           </div>
         </div>
 
-        {/* Right Column: Live Per-Platform Preview */}
+        {/* Right Column: Live Preview */}
         <aside className="lg:sticky lg:top-6 bg-white border border-gray-200 rounded-xl p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between gap-2 mb-3">
             <h2 className="text-sm font-semibold text-[#14161F]">
-              {t.previewTitle} {activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
+              {t.previewTitle} {previewPlatform.charAt(0).toUpperCase() + previewPlatform.slice(1)}
             </h2>
             <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#F5F5F4] border border-gray-200 text-gray-700">
-              {currentTypeLabel}
-              {current.media.length > 1 ? ` · ${current.media.length} slides` : ''}
+              {previewTypeLabel}
+              {previewState.media.length > 1 ? ` · ${previewState.media.length} slides` : ''}
             </span>
           </div>
+
+          {isSharedScope && enabledList.length > 1 && (
+            <div className="flex gap-1.5 mb-3">
+              {enabledList.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPreviewPlatInShared(p)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer ${
+                    previewPlatform === p
+                      ? 'bg-[#14161F] text-white border-[#14161F]'
+                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                  }`}
+                >
+                  {p.charAt(0).toUpperCase() + p.slice(1)}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="border border-gray-200 rounded-lg overflow-hidden bg-white">
             <div className="p-3 flex items-center gap-2.5 border-b border-gray-100">
@@ -1228,22 +1432,22 @@ export function ComposerView({
               </div>
             </div>
 
-            {currentSlide && (
+            {previewSlide && (
               <div
                 className={`relative bg-[#0E0F12] text-white flex items-center justify-center overflow-hidden ${
-                  isVerticalPreview ? 'aspect-[9/12] max-h-[340px] w-full' : 'aspect-[4/3] w-full'
+                  previewIsVertical ? 'aspect-[9/12] max-h-[340px] w-full' : 'aspect-[4/3] w-full'
                 }`}
               >
-                {currentSlide.mediaType === 'image' && currentSlide.previewUrl ? (
+                {previewSlide.mediaType === 'image' && previewSlide.previewUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={currentSlide.previewUrl}
-                    alt={currentSlide.altText || currentSlide.filename}
+                    src={previewSlide.previewUrl}
+                    alt={previewSlide.altText || previewSlide.filename}
                     className="h-full w-full object-cover"
                   />
-                ) : currentSlide.mediaType === 'video' && currentSlide.previewUrl ? (
+                ) : previewSlide.mediaType === 'video' && previewSlide.previewUrl ? (
                   <video
-                    src={currentSlide.previewUrl}
+                    src={previewSlide.previewUrl}
                     controls
                     className="h-full w-full object-contain"
                   />
@@ -1251,25 +1455,26 @@ export function ComposerView({
                   <div className="p-6 text-center">
                     <FileText className="h-8 w-8 text-[#D94E00] mx-auto mb-2" />
                     <div className="text-sm font-semibold">
-                      {current.documentTitle || currentSlide.filename}
+                      {previewState.documentTitle || previewSlide.filename}
                     </div>
                   </div>
                 )}
 
-                {current.media.length > 1 && (
+                {previewState.media.length > 1 && (
                   <>
                     <span className="absolute top-2.5 right-2.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-black/70 text-white tabular-nums">
-                      {activeSlideIndex + 1} / {current.media.length}
+                      {previewSlideIdx + 1} / {previewState.media.length}
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        setSelectedSlideByPlat((prev) => ({
+                      onClick={() => {
+                        const key = isSharedScope ? 'shared' : previewPlatform;
+                        setSlideIdxByScope((prev) => ({
                           ...prev,
-                          [activeTab]: Math.max(0, activeSlideIndex - 1),
-                        }))
-                      }
-                      disabled={activeSlideIndex === 0}
+                          [key]: Math.max(0, previewSlideIdx - 1),
+                        }));
+                      }}
+                      disabled={previewSlideIdx === 0}
                       aria-label="Previous slide"
                       className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 disabled:opacity-30 cursor-pointer"
                     >
@@ -1277,29 +1482,31 @@ export function ComposerView({
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        setSelectedSlideByPlat((prev) => ({
+                      onClick={() => {
+                        const key = isSharedScope ? 'shared' : previewPlatform;
+                        setSlideIdxByScope((prev) => ({
                           ...prev,
-                          [activeTab]: Math.min(current.media.length - 1, activeSlideIndex + 1),
-                        }))
-                      }
-                      disabled={activeSlideIndex === current.media.length - 1}
+                          [key]: Math.min(previewState.media.length - 1, previewSlideIdx + 1),
+                        }));
+                      }}
+                      disabled={previewSlideIdx === previewState.media.length - 1}
                       aria-label="Next slide"
                       className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 disabled:opacity-30 cursor-pointer"
                     >
                       <ChevronRight className="h-4 w-4" />
                     </button>
                     <div className="absolute bottom-2.5 left-0 right-0 flex justify-center gap-1.5">
-                      {current.media.map((m, idx) => (
+                      {previewState.media.map((m, idx) => (
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() =>
-                            setSelectedSlideByPlat((prev) => ({ ...prev, [activeTab]: idx }))
-                          }
+                          onClick={() => {
+                            const key = isSharedScope ? 'shared' : previewPlatform;
+                            setSlideIdxByScope((prev) => ({ ...prev, [key]: idx }));
+                          }}
                           aria-label={`Slide ${idx + 1}`}
                           className={`h-2 w-2 rounded-full cursor-pointer ${
-                            idx === activeSlideIndex ? 'bg-[#D94E00]' : 'bg-white/60'
+                            idx === previewSlideIdx ? 'bg-[#D94E00]' : 'bg-white/60'
                           }`}
                         />
                       ))}
@@ -1309,17 +1516,17 @@ export function ComposerView({
               </div>
             )}
 
-            {!isStory && (
+            {!(previewPlatform === 'instagram' && previewState.postType === 'story') && (
               <>
                 <div className="p-3.5 text-sm text-[#14161F] whitespace-pre-wrap break-words">
-                  {current.caption || (
+                  {previewState.caption || (
                     <span className="text-gray-400">{t.previewEmpty}</span>
                   )}
                 </div>
 
-                {activeTab === 'instagram' && current.extra.trim() && (
+                {previewPlatform === 'instagram' && previewState.extra.trim() && (
                   <div className="px-3.5 pb-3 text-xs font-medium text-indigo-700">
-                    {current.extra}
+                    {previewState.extra}
                   </div>
                 )}
               </>

@@ -11,7 +11,7 @@ import {
 import type { BufferChannelInfo, Platform, PostAnalyticsItem } from '@/lib/publishers/types';
 import { AnalyticsView } from './AnalyticsView';
 import { BufferConnectorDrawer } from './BufferConnectorDrawer';
-import { ComposerView } from './ComposerView';
+import { type ComposerScope, ComposerView } from './ComposerView';
 import { MediaView } from './MediaView';
 import { PlanningView } from './PlanningView';
 import { Sidebar } from './Sidebar';
@@ -47,9 +47,9 @@ export function SocialHubApp() {
 
   // Supabase-backed state
   const [mediaItems, setMediaItems] = useState<LocalMediaItem[]>([]);
-  const [mediaTargetPlatform, setMediaTargetPlatform] = useState<Platform>('linkedin');
+  const [mediaTargetScope, setMediaTargetScope] = useState<ComposerScope>('shared');
   const [pendingMediaAttachment, setPendingMediaAttachment] = useState<{
-    platform: Platform;
+    scope: ComposerScope;
     item: LocalMediaItem;
   } | null>(null);
   const [posts, setPosts] = useState<LocalScheduledPost[]>([]);
@@ -469,8 +469,8 @@ export function SocialHubApp() {
             pendingMediaAttachment={pendingMediaAttachment}
             onConsumePendingMedia={clearPendingMedia}
             onUploadSingleFile={uploadSingleFileToSupabase}
-            onOpenMediaForPlatform={(plat) => {
-              setMediaTargetPlatform(plat);
+            onOpenMediaForScope={(scope) => {
+              setMediaTargetScope(scope);
               setActiveView('media');
             }}
             onSavePost={handleSavePost}
@@ -496,7 +496,7 @@ export function SocialHubApp() {
             onUploadFiles={(files) => void handleUploadMediaFiles(files)}
             onDeleteItem={(id) => void handleDeleteMedia(id)}
             onUseItem={(item) => {
-              setPendingMediaAttachment({ platform: mediaTargetPlatform, item });
+              setPendingMediaAttachment({ scope: mediaTargetScope, item });
               setActiveView('compose');
             }}
           />
