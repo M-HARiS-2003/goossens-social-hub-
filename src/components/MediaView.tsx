@@ -1,8 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Film, Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react';
+import { Check, FileText, Film, Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react';
 import { COPY, type Locale, type LocalMediaItem } from '@/lib/i18n';
+import {
+  getDefaultFolderFilter,
+  getMediaRuleSummary,
+  isMediaKindAllowed,
+  type MediaPickerContext,
+} from '@/lib/media-rules';
 import { type ActiveUploadState, FileUploadProgressCard } from './FileUploadProgressCard';
 
 interface MediaViewProps {
@@ -10,8 +16,10 @@ interface MediaViewProps {
   items: LocalMediaItem[];
   uploading?: boolean;
   activeUpload?: ActiveUploadState | null;
+  pickerContext?: MediaPickerContext | null;
   onUploadFiles: (files: FileList) => void;
-  onUseItem: (item: LocalMediaItem) => void;
+  onUseItems: (items: LocalMediaItem[]) => void;
+  onCancelPicker?: () => void;
   onDeleteItem: (id: string) => void;
 }
 
@@ -22,16 +30,105 @@ export function MediaView({
   items,
   uploading = false,
   activeUpload = null,
+  pickerContext = null,
   onUploadFiles,
-  onUseItem,
+  onUseItems,
+  onCancelPicker,
   onDeleteItem,
 }: MediaViewProps) {
   const t = COPY[locale].media;
   const [search, setSearch] = useState('');
   const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [justDropped, setJustDropped] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const rule = pickerContext?.rule;
+  const ruleKindsKey = rule?.allowedKinds.join(',') || 'all';
+
+  useEffect(() => {
+    setSelectedIds([]);
+    if (rule) {
+      setFolderFilter(getDefaultFolderFilter(rule));
+    } else {
+      setFolderFilter('all');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickerContext?.scope, pickerContext?.postType, ruleKindsKey]);
+
+  const isMultiMode = Boolean(rule?.allowMultiple);
+  const existingSet = useMemo(
+    () => new Set(pickerContext?.existingIds || []),
+    [pickerContext]
+  );
+  const maxSlides = rule?.maxItems ?? 1;
+  const remainingSlots = isMultiMode ? Math.max(0, maxSlides - existingSet.size) : 1;
+
+  function isCompatible(item: LocalMediaItem): boolean {
+    if (!rule) return true;
+    return isMediaKindAllowed(rule, item.mediaType);
+  }
+
+  function toggleSelect(item: LocalMediaItem) {
+    if (!isMultiMode || !isCompatible(item) || existingSet.has(item.id)) return;
+    setSelectedIds((prev) => {
+      if (prev.includes(item.id)) {
+        return prev.filter((id) => id !== item.id);
+      }
+      if (prev.length >= remainingSlots) return prev;
+      return [...prev, item.id];
+    });
+  }
+
+  function handleConfirmSelected() {
+    if (!isMultiMode || selectedIds.length === 0) return;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const ordered = selectedIds
+      .map((id) => byId.get(id))
+      .filter((item): item is LocalMediaItem => Boolean(item))
+      .filter((item) => isCompatible(item))
+      .slice(0, remainingSlots);
+    if (ordered.length > 0) {
+      onUseItems(ordered);
+      setSelectedIds([]);
+    }
+  }
+
+  const targetSummary = useMemo(() => {
+    if (!pickerContext || pickerContext.scope === 'shared') {
+      return locale === 'nl' ? 'Algemeen (Alle)' : 'Shared (All)';
+    }
+    const platName =
+      pickerContext.scope.charAt(0).toUpperCase() + pickerContext.scope.slice(1);
+    const typeLabel =
+      pickerContext.postType === 'carousel'
+        ? locale === 'nl'
+          ? 'Carrousel'
+          : 'Carousel'
+        : pickerContext.postType === 'album'
+        ? locale === 'nl'
+          ? 'Foto-album'
+          : 'Album'
+        : pickerContext.postType === 'document'
+        ? 'PDF'
+        : pickerContext.postType === 'standard'
+        ? locale === 'nl'
+          ? 'Standaard'
+          : 'Standard'
+        : pickerContext.postType === 'post'
+        ? 'Feed'
+        : pickerContext.postType === 'reel'
+        ? 'Reel'
+        : pickerContext.postType === 'story'
+        ? 'Story'
+        : pickerContext.postType === 'video'
+        ? 'Video'
+        : '';
+    return typeLabel ? `${platName} · ${typeLabel}` : platName;
+  }, [pickerContext, locale]);
+
+  const ruleSummary = rule ? getMediaRuleSummary(rule, locale) : '';
 
   useEffect(() => {
     if (!justDropped) return;
@@ -317,6 +414,77 @@ export function MediaView({
         </div>
       )}
 
+      {pickerContext && isMultiMode && (
+        <div className="mb-5 rounded-2xl border border-[#99E2DF] bg-[#E6F7F7]/85 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-white text-[#0F766E] border border-[#99E2DF]">
+                {targetSummary}
+              </span>
+              <span className="text-sm font-bold text-[#0F172A] tabular-nums">
+                {existingSet.size + selectedIds.length}/{maxSlides}{' '}
+                {locale === 'nl' ? 'slides gekozen' : 'slides selected'}
+              </span>
+            </div>
+            <p className="text-xs text-[#52637A] mt-1">
+              {locale === 'nl'
+                ? 'Klik op foto’s om slides in volgorde te selecteren'
+                : 'Click photos to select slides in order'}{' '}
+              ({ruleSummary})
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onCancelPicker && (
+              <button
+                type="button"
+                onClick={onCancelPicker}
+                className="min-h-[38px] px-3.5 rounded-xl border border-[#D5E2EC] bg-white hover:bg-[#F8FBFD] text-xs font-semibold text-[#52637A] cursor-pointer transition-colors"
+              >
+                {locale === 'nl' ? 'Terug' : 'Back'}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={selectedIds.length === 0}
+              onClick={handleConfirmSelected}
+              className="min-h-[38px] px-4 rounded-xl bg-[#D94E00] hover:bg-[#BF4300] text-white text-xs font-semibold shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all active:scale-[0.98]"
+            >
+              <Check className="h-3.5 w-3.5" strokeWidth={2} />
+              <span>
+                {locale === 'nl'
+                  ? `${selectedIds.length} slide${selectedIds.length === 1 ? '' : 's'} toevoegen`
+                  : `Add ${selectedIds.length} slide${selectedIds.length === 1 ? '' : 's'}`}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pickerContext && !isMultiMode && (
+        <div className="mb-5 rounded-2xl border border-[#D5E2EC] bg-white/85 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#E8F1F6] text-[#0F172A] border border-[#D5E2EC]">
+              {targetSummary}
+            </span>
+            <span className="text-xs font-semibold text-[#52637A]">
+              {ruleSummary} ·{' '}
+              {locale === 'nl'
+                ? 'enkel 1 bestand toegestaan'
+                : 'single-item selection'}
+            </span>
+          </div>
+          {onCancelPicker && (
+            <button
+              type="button"
+              onClick={onCancelPicker}
+              className="min-h-[34px] px-3 rounded-xl border border-[#D5E2EC] bg-[#F8FBFD] hover:bg-[#E8F1F6] text-xs font-semibold text-[#52637A] cursor-pointer transition-colors shrink-0"
+            >
+              {locale === 'nl' ? 'Terug' : 'Back'}
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="mb-5 flex flex-wrap items-center gap-2.5">
         <input
           type="search"
@@ -342,57 +510,164 @@ export function MediaView({
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filtered.map((item, idx) => (
-            <div
-              key={item.id}
-              style={{ animationDelay: `${Math.min(idx * 35, 245)}ms` }}
-              className="group animate-card-reveal card-calm rounded-2xl overflow-hidden flex flex-col justify-between hover:-translate-y-1 transition-all duration-200"
-            >
-              <div className="h-44 bg-[#0E0F12] text-white flex items-center justify-center overflow-hidden">
-                {item.mediaType === 'image' && item.previewUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={item.previewUrl}
-                    alt={item.filename}
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                ) : item.mediaType === 'video' ? (
-                  <Film className="h-8 w-8 text-[#0ABAB5]" strokeWidth={1.5} />
-                ) : item.mediaType === 'document' ? (
-                  <FileText className="h-8 w-8 text-[#0ABAB5]" strokeWidth={1.5} />
-                ) : (
-                  <ImageIcon className="h-8 w-8 text-[#0ABAB5]" strokeWidth={1.5} />
-                )}
-              </div>
-              <div className="p-4 flex flex-col gap-3">
-                <div>
-                  <div className="text-sm font-semibold text-[#0F172A] truncate">
-                    {item.filename}
+          {filtered.map((item, idx) => {
+            const compatible = isCompatible(item);
+            const alreadyInPost = existingSet.has(item.id);
+            const selectedIndex = selectedIds.indexOf(item.id);
+            const isSelected = selectedIndex !== -1;
+            const atLimit = !isSelected && remainingSlots <= selectedIds.length;
+            const incompatibleLabel =
+              ruleKindsKey === 'image'
+                ? locale === 'nl'
+                  ? 'Alleen foto’s'
+                  : 'Photos only'
+                : ruleKindsKey === 'video'
+                ? locale === 'nl'
+                  ? 'Alleen video'
+                  : 'Videos only'
+                : ruleKindsKey === 'document'
+                ? locale === 'nl'
+                  ? 'Alleen PDF'
+                  : 'PDF only'
+                : ruleKindsKey === 'image,video'
+                ? locale === 'nl'
+                  ? 'Geen PDF'
+                  : 'Photo / video only'
+                : locale === 'nl'
+                ? 'Niet compatibel'
+                : 'Not supported';
+
+            return (
+              <div
+                key={item.id}
+                style={{ animationDelay: `${Math.min(idx * 35, 245)}ms` }}
+                className={`group animate-card-reveal card-calm rounded-2xl overflow-hidden flex flex-col justify-between transition-all duration-200 ${
+                  isSelected
+                    ? 'ring-2 ring-[#0ABAB5] border-[#0ABAB5] shadow-[0_12px_28px_-12px_rgba(10,186,181,0.35)] -translate-y-0.5'
+                    : !compatible
+                    ? 'opacity-55'
+                    : 'hover:-translate-y-1'
+                }`}
+              >
+                <div
+                  onClick={() => {
+                    if (isMultiMode && compatible && !alreadyInPost) {
+                      toggleSelect(item);
+                    }
+                  }}
+                  className={`relative h-44 bg-[#0E0F12] text-white flex items-center justify-center overflow-hidden ${
+                    isMultiMode && compatible && !alreadyInPost ? 'cursor-pointer' : ''
+                  }`}
+                >
+                  {item.mediaType === 'image' && item.previewUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={item.previewUrl}
+                      alt={item.filename}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  ) : item.mediaType === 'video' ? (
+                    <Film className="h-8 w-8 text-[#0ABAB5]" strokeWidth={1.5} />
+                  ) : item.mediaType === 'document' ? (
+                    <FileText className="h-8 w-8 text-[#0ABAB5]" strokeWidth={1.5} />
+                  ) : (
+                    <ImageIcon className="h-8 w-8 text-[#0ABAB5]" strokeWidth={1.5} />
+                  )}
+
+                  {isMultiMode && isSelected && (
+                    <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0ABAB5] text-white text-[11px] font-bold shadow-sm tabular-nums">
+                      <Check className="h-3 w-3" strokeWidth={2.5} />#{existingSet.size + selectedIndex + 1}
+                    </span>
+                  )}
+
+                  {isMultiMode && alreadyInPost && (
+                    <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0F766E] text-white text-[11px] font-semibold shadow-sm">
+                      <Check className="h-3 w-3" strokeWidth={2.5} />
+                      {locale === 'nl' ? 'Toegevoegd' : 'In post'}
+                    </span>
+                  )}
+                </div>
+                <div className="p-4 flex flex-col gap-3">
+                  <div
+                    onClick={() => {
+                      if (isMultiMode && compatible && !alreadyInPost) {
+                        toggleSelect(item);
+                      }
+                    }}
+                    className={
+                      isMultiMode && compatible && !alreadyInPost ? 'cursor-pointer' : ''
+                    }
+                  >
+                    <div className="text-sm font-semibold text-[#0F172A] truncate">
+                      {item.filename}
+                    </div>
+                    <div className="text-xs text-[#52637A] mt-0.5">
+                      {item.mimeType} · {item.sizeLabel}
+                    </div>
                   </div>
-                  <div className="text-xs text-[#52637A] mt-0.5">
-                    {item.mimeType} · {item.sizeLabel}
+                  <div className="flex items-center gap-2">
+                    {isMultiMode ? (
+                      <button
+                        type="button"
+                        disabled={!compatible || alreadyInPost || atLimit}
+                        onClick={() => toggleSelect(item)}
+                        className={`min-h-[38px] flex-1 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] ${
+                          alreadyInPost
+                            ? 'bg-[#E6F7F7] border-[#99E2DF] text-[#0F766E] cursor-default'
+                            : isSelected
+                            ? 'bg-[#0ABAB5] border-[#0ABAB5] text-white cursor-pointer'
+                            : !compatible || atLimit
+                            ? 'bg-slate-100 border-[#D5E2EC] text-[#52637A] cursor-not-allowed'
+                            : 'border-[#D5E2EC] bg-[#E8F1F6] hover:bg-[#E6F7F7] hover:border-[#99E2DF] text-[#0F172A] cursor-pointer'
+                        }`}
+                      >
+                        {alreadyInPost ? (
+                          locale === 'nl' ? 'Al in carrousel' : 'In post'
+                        ) : !compatible ? (
+                          incompatibleLabel
+                        ) : isSelected ? (
+                          <>
+                            <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
+                            <span>
+                              #{existingSet.size + selectedIndex + 1} ·{' '}
+                              {locale === 'nl' ? 'Geselecteerd' : 'Selected'}
+                            </span>
+                          </>
+                        ) : atLimit ? (
+                          `Max ${maxSlides}`
+                        ) : locale === 'nl' ? (
+                          '+ Selecteer slide'
+                        ) : (
+                          '+ Select slide'
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!compatible}
+                        onClick={() => onUseItems([item])}
+                        className={`min-h-[38px] flex-1 rounded-xl border text-xs font-semibold transition-all active:scale-[0.98] ${
+                          !compatible
+                            ? 'bg-slate-100 border-[#D5E2EC] text-[#52637A] cursor-not-allowed'
+                            : 'border-[#D5E2EC] bg-[#E8F1F6] hover:bg-[#E6F7F7] hover:border-[#99E2DF] text-[#0F172A] cursor-pointer'
+                        }`}
+                      >
+                        {compatible ? t.useBtn : incompatibleLabel}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onDeleteItem(item.id)}
+                      aria-label="Delete"
+                      className="min-h-[38px] px-2.5 rounded-xl border border-[#D5E2EC] text-[#52637A] hover:text-red-600 hover:border-red-200 cursor-pointer transition-all active:scale-[0.98]"
+                    >
+                      <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onUseItem(item)}
-                    className="min-h-[38px] flex-1 rounded-xl border border-[#D5E2EC] bg-[#E8F1F6] hover:bg-[#E6F7F7] hover:border-[#99E2DF] text-xs font-semibold text-[#0F172A] cursor-pointer transition-all active:scale-[0.98]"
-                  >
-                    {t.useBtn}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteItem(item.id)}
-                    aria-label="Delete"
-                    className="min-h-[38px] px-2.5 rounded-xl border border-[#D5E2EC] text-[#52637A] hover:text-red-600 hover:border-red-200 cursor-pointer transition-all active:scale-[0.98]"
-                  >
-                    <Trash2 className="h-4 w-4" strokeWidth={1.5} />
-                  </button>
-                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

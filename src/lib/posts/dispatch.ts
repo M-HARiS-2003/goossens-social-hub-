@@ -1,3 +1,4 @@
+import { getMediaRule, isMediaKindAllowed } from '@/lib/media-rules';
 import {
   isBufferConfigured,
   publishViaBuffer,
@@ -71,6 +72,8 @@ function buildMediaInputsForTarget(
       ? 'document'
       : 'image';
 
+  const rule = getMediaRule(target.platform, target.postType);
+
   if (target.slides && target.slides.length > 0) {
     return target.slides
       .filter((s) => Boolean(s.url))
@@ -85,24 +88,29 @@ function buildMediaInputsForTarget(
         ...(assetType === 'document'
           ? { thumbnailUrl: s.thumbnailUrl || target.thumbnailUrl || fallbackThumbnailUrl }
           : {}),
-      }));
+      }))
+      .filter((item) => isMediaKindAllowed(rule, item.type))
+      .slice(0, rule.maxItems);
   }
 
   const urls = target.mediaUrls && target.mediaUrls.length > 0 ? target.mediaUrls : fallbackUrls;
   if (!urls || urls.length === 0) return [];
 
-  return urls.map((url) => ({
-    type: assetType,
-    url,
-    filename:
-      assetType === 'document'
-        ? target.documentTitle?.trim() || fallbackLabel || 'Document.pdf'
-        : fallbackLabel || undefined,
-    altText: target.altText,
-    ...(assetType === 'document'
-      ? { thumbnailUrl: target.thumbnailUrl || fallbackThumbnailUrl }
-      : {}),
-  }));
+  return urls
+    .map((url) => ({
+      type: assetType,
+      url,
+      filename:
+        assetType === 'document'
+          ? target.documentTitle?.trim() || fallbackLabel || 'Document.pdf'
+          : fallbackLabel || undefined,
+      altText: target.altText,
+      ...(assetType === 'document'
+        ? { thumbnailUrl: target.thumbnailUrl || fallbackThumbnailUrl }
+        : {}),
+    }))
+    .filter((item) => isMediaKindAllowed(rule, item.type))
+    .slice(0, rule.maxItems);
 }
 
 export async function dispatchPostRow(

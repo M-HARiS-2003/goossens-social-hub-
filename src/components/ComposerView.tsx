@@ -30,6 +30,15 @@ import type {
   Platform,
   PlatformPostType,
 } from '@/lib/publishers/types';
+import {
+  type ComposerScope,
+  getIncompatibleMediaMessage,
+  getMediaRule,
+  isMediaKindAllowed,
+  type MediaKind,
+  type MediaPickerContext,
+  sanitizeMediaForRule,
+} from '@/lib/media-rules';
 import { type ActiveUploadState, FileUploadProgressCard } from './FileUploadProgressCard';
 import { GlassDatePicker } from './GlassDatePicker';
 import { GoossensCheckbox } from './GoossensCheckbox';
@@ -39,7 +48,7 @@ export interface PlatformSlide extends LocalMediaItem {
   altText: string;
 }
 
-export type ComposerScope = 'shared' | Platform;
+export type { ComposerScope, MediaPickerContext };
 
 interface SharedComposerState {
   media: PlatformSlide[];
@@ -59,13 +68,14 @@ interface ComposerViewProps {
   locale: Locale;
   initialDraft?: LocalScheduledPost | null;
   onClearDraft?: () => void;
-  pendingMediaAttachment?: { scope: ComposerScope; item: LocalMediaItem } | null;
+  pendingMediaAttachment?: { scope: ComposerScope; items: LocalMediaItem[] } | null;
   onConsumePendingMedia?: () => void;
   onUploadSingleFile: (
     file: File,
     onProgress?: (pct: number) => void
   ) => Promise<LocalMediaItem | null>;
-  onOpenMediaForScope: (scope: ComposerScope) => void;
+  onOpenMediaForScope: (ctx: MediaPickerContext) => void;
+  onComposerContextChange?: (ctx: MediaPickerContext) => void;
   onSavePost: (post: LocalScheduledPost, mode: 'draft' | 'schedule' | 'now') => Promise<boolean>;
   onToast: (msg: string, tone?: 'success' | 'error' | 'info') => void;
 }
@@ -123,39 +133,6 @@ function inferPostTypeFromMedia(plat: Platform, media: PlatformSlide[]): Platfor
   return plat === 'linkedin' ? 'standard' : 'post';
 }
 
-function getAcceptForScope(
-  scope: ComposerScope,
-  postType?: PlatformPostType,
-  linkedinEnabled = true
-): string {
-  if (scope === 'shared') {
-    return linkedinEnabled
-      ? 'image/*,video/mp4,video/quicktime,application/pdf,.pdf'
-      : 'image/*,video/mp4,video/quicktime';
-  }
-  if (scope === 'linkedin' && postType === 'document') return 'application/pdf,.pdf';
-  if (scope === 'linkedin' && postType === 'standard') {
-    return 'image/*,video/mp4,video/quicktime,application/pdf,.pdf';
-  }
-  if (postType === 'video' || postType === 'reel') return 'video/mp4,video/quicktime';
-  if (
-    (scope === 'instagram' && (postType === 'post' || postType === 'carousel')) ||
-    (scope === 'facebook' && postType === 'album')
-  ) {
-    return 'image/*';
-  }
-  return 'image/*,video/mp4,video/quicktime';
-}
-
-function isMultiAllowed(scope: ComposerScope, postType?: PlatformPostType): boolean {
-  if (scope === 'shared') return false;
-  return (
-    (scope === 'instagram' && postType === 'carousel') ||
-    (scope === 'facebook' && postType === 'album') ||
-    (scope === 'linkedin' && postType === 'standard')
-  );
-}
-
 export function ComposerView({
   locale,
   initialDraft,
@@ -164,6 +141,7 @@ export function ComposerView({
   onConsumePendingMedia,
   onUploadSingleFile,
   onOpenMediaForScope,
+  onComposerContextChange,
   onSavePost,
   onToast,
 }: ComposerViewProps) {
@@ -306,66 +284,113 @@ export function ComposerView({
     onClearDraft?.();
   }, [initialDraft, onClearDraft]);
 
-  // Consume media item picked from Media Library
+  // Consume media item(s) picked from Media Library under live hierarchy rules
   useEffect(() => {
-    if (!pendingMediaAttachment) return;
-    const { scope, item } = pendingMediaAttachment;
-    const slide: PlatformSlide = { ...item, altText: '' };
+    if (!pendingMediaAttachment || pendingMediaAttachment.items.length === 0) return;
+    const { scope, items } = pendingMediaAttachment;
+    const slides: PlatformSlide[] = items.map((item) => ({ ...item, altText: '' }));
 
     if (scope === 'shared') {
-      if (item.mediaType === 'document') {
+      const rule = getMediaRule('shared', undefined, { linkedinEnabled: enabled.linkedin });
+      const first = slides[0];
+      if (!isMediaKindAllowed(rule, first.mediaType)) {
+        onToast(getIncompatibleMediaMessage(rule, locale), 'error');
+        onConsumePendingMedia?.();
+        return;
+      }
+      if (first.mediaType === 'document') {
         setOverrides((prev) => ({
           ...prev,
           linkedin: {
             ...(prev.linkedin || resolvePlatform('linkedin')),
             postType: 'document',
-            media: [slide],
-            documentTitle: item.machineRef,
+            media: [first],
+            documentTitle: first.machineRef,
           },
         }));
         setActiveScope('linkedin');
+        onToast(
+          locale === 'nl'
+            ? 'PDF gekoppeld aan LinkedIn Document.'
+            : 'PDF attached to LinkedIn Document.',
+          'success'
+        );
         onConsumePendingMedia?.();
         return;
       }
       setShared((prev) => ({
         ...prev,
-        media: [slide],
+        media: [first],
       }));
-    } else {
+      setActiveScope('shared');
+      onToast(
+        locale === 'nl'
+          ? `${first.filename} gekoppeld aan bericht.`
+          : `Attached ${first.filename}.`,
+        'success'
+      );
+      onConsumePendingMedia?.();
+      return;
+    }
+
+    const baseSnapshot = overrides[scope] || resolvePlatform(scope);
+    const rule = getMediaRule(scope, baseSnapshot.postType, {
+      linkedinEnabled: enabled.linkedin,
+    });
+    const scopeTitle = scope.charAt(0).toUpperCase() + scope.slice(1);
+    const compatible = slides.filter((s) => isMediaKindAllowed(rule, s.mediaType));
+
+    if (compatible.length === 0) {
+      onToast(getIncompatibleMediaMessage(rule, locale), 'error');
+      setActiveScope(scope);
+      onConsumePendingMedia?.();
+      return;
+    }
+
+    if (rule.allowMultiple) {
+      const merged = sanitizeMediaForRule([...baseSnapshot.media, ...compatible], rule);
+      const addedCount = Math.max(0, merged.length - sanitizeMediaForRule(baseSnapshot.media, rule).length);
       setOverrides((prev) => {
-        const base = prev[scope] || resolvePlatform(scope);
-        let nextMedia: PlatformSlide[];
-        let nextType = base.postType;
-
-        if (item.mediaType === 'video') {
-          nextMedia = [slide];
-          nextType = scope === 'linkedin' ? 'video' : 'reel';
-        } else if (item.mediaType === 'document') {
-          nextMedia = [slide];
-          if (scope === 'linkedin') nextType = 'document';
-        } else if (isMultiAllowed(scope, base.postType)) {
-          const imgs = base.media.filter((m) => m.mediaType === 'image');
-          nextMedia =
-            imgs.some((m) => m.id === item.id) || imgs.length >= MAX_CAROUSEL_SLIDES
-              ? imgs
-              : [...imgs, slide];
-        } else {
-          nextMedia = [slide];
-        }
-
+        const cur = prev[scope] || resolvePlatform(scope);
+        const curRule = getMediaRule(scope, cur.postType, {
+          linkedinEnabled: enabled.linkedin,
+        });
         return {
           ...prev,
           [scope]: {
-            ...base,
-            postType: nextType,
-            media: nextMedia,
-            documentTitle:
-              item.mediaType === 'document' && !base.documentTitle
-                ? item.machineRef
-                : base.documentTitle,
+            ...cur,
+            media: sanitizeMediaForRule([...cur.media, ...compatible], curRule),
           },
         };
       });
+      onToast(
+        locale === 'nl'
+          ? `${addedCount} slide${addedCount === 1 ? '' : 's'} toegevoegd aan ${scopeTitle} (${merged.length}/${rule.maxItems}).`
+          : `Added ${addedCount} slide${addedCount === 1 ? '' : 's'} to ${scopeTitle} (${merged.length}/${rule.maxItems}).`,
+        'success'
+      );
+    } else {
+      const single = compatible[0];
+      setOverrides((prev) => {
+        const cur = prev[scope] || resolvePlatform(scope);
+        return {
+          ...prev,
+          [scope]: {
+            ...cur,
+            media: [single],
+            documentTitle:
+              single.mediaType === 'document' && !cur.documentTitle
+                ? single.machineRef
+                : cur.documentTitle,
+          },
+        };
+      });
+      onToast(
+        locale === 'nl'
+          ? `${single.filename} gekoppeld aan ${scopeTitle}.`
+          : `Attached ${single.filename} to ${scopeTitle}.`,
+        'success'
+      );
     }
 
     setActiveScope(scope);
@@ -384,21 +409,12 @@ export function ComposerView({
   }
 
   function handleChangePostType(plat: Platform, nextType: PlatformPostType) {
-    updateOverride(plat, (cur) => {
-      let nextMedia = cur.media;
-      if (plat === 'linkedin' && nextType === 'document') {
-        nextMedia = cur.media.filter((m) => m.mediaType === 'document').slice(0, 1);
-      } else if (nextType === 'video' || nextType === 'reel') {
-        nextMedia = cur.media.filter((m) => m.mediaType === 'video').slice(0, 1);
-      } else if (
-        (plat === 'instagram' && (nextType === 'post' || nextType === 'carousel')) ||
-        (plat === 'facebook' && nextType === 'album')
-      ) {
-        nextMedia = cur.media.filter((m) => m.mediaType === 'image');
-        if (nextType === 'post') nextMedia = nextMedia.slice(0, 1);
-      }
-      return { ...cur, postType: nextType, media: nextMedia };
-    });
+    const nextRule = getMediaRule(plat, nextType);
+    updateOverride(plat, (cur) => ({
+      ...cur,
+      postType: nextType,
+      media: sanitizeMediaForRule(cur.media, nextRule),
+    }));
     setSlideIdxByScope((prev) => ({ ...prev, [plat]: 0 }));
   }
 
@@ -406,79 +422,46 @@ export function ComposerView({
     if (!files || files.length === 0) return;
     const scope = activeScope;
     const targetState = scope === 'shared' ? null : resolvePlatform(scope);
-    const allowMultiple = isMultiAllowed(scope, targetState?.postType);
-    const chosen = allowMultiple ? Array.from(files) : [files[0]];
+    const rule = getMediaRule(scope, targetState?.postType, {
+      linkedinEnabled: enabled.linkedin,
+    });
+
+    if (!rule.allowMultiple && files.length > 1) {
+      onToast(
+        locale === 'nl'
+          ? 'Dit berichttype accepteert maar 1 bestand (gebruik Carrousel/Album voor meerdere slides).'
+          : 'Single posts accept 1 file only (use Carousel/Album for multiple slides).',
+        'info'
+      );
+    }
+
+    const chosen = rule.allowMultiple ? Array.from(files) : [files[0]];
 
     setUploadingMedia(true);
     try {
       const existingMedia = scope === 'shared' ? shared.media : targetState!.media;
-      let currentImages = allowMultiple
-        ? existingMedia.filter((m) => m.mediaType === 'image')
-        : [];
+      let currentSlides = rule.allowMultiple ? sanitizeMediaForRule(existingMedia, rule) : [];
 
       for (const file of chosen) {
         const isVideo = file.type.startsWith('video/');
         const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        const fileKind: MediaKind = isVideo ? 'video' : isPdf ? 'document' : 'image';
 
-        if (scope !== 'shared' && targetState) {
-          if (scope === 'linkedin' && targetState.postType === 'document' && !isPdf) {
-            onToast(
-              locale === 'nl'
-                ? 'Kies een .pdf bestand voor LinkedIn Document (PDF).'
-                : 'Select a .pdf file for LinkedIn Document (PDF).',
-              'error'
-            );
-            continue;
-          }
-          if ((targetState.postType === 'video' || targetState.postType === 'reel') && !isVideo) {
-            onToast(
-              locale === 'nl'
-                ? 'Kies een MP4- of MOV-video voor dit berichttype.'
-                : 'Select an MP4 or MOV video for this post type.',
-              'error'
-            );
-            continue;
-          }
-          if (
-            ((scope === 'instagram' &&
-              (targetState.postType === 'post' || targetState.postType === 'carousel')) ||
-              (scope === 'facebook' && targetState.postType === 'album')) &&
-            (isVideo || isPdf)
-          ) {
-            onToast(
-              locale === 'nl'
-                ? 'Dit berichttype ondersteunt enkel foto’s (JPG/PNG/WEBP).'
-                : 'This post type only accepts photos (JPG/PNG/WEBP).',
-              'error'
-            );
-            continue;
-          }
-          if ((scope === 'facebook' || scope === 'instagram') && isPdf) {
-            onToast(
-              locale === 'nl'
-                ? 'PDF-documenten worden enkel op LinkedIn ondersteund.'
-                : 'PDF documents are only supported on LinkedIn.',
-              'error'
-            );
-            continue;
-          }
+        if (!isMediaKindAllowed(rule, fileKind)) {
+          onToast(getIncompatibleMediaMessage(rule, locale), 'error');
+          continue;
         }
 
-        if (!isVideo && !isPdf && allowMultiple && currentImages.length >= MAX_CAROUSEL_SLIDES) {
+        if (rule.allowMultiple && currentSlides.length >= rule.maxItems) {
           onToast(
             locale === 'nl'
-              ? `Maximaal ${MAX_CAROUSEL_SLIDES} slides toegestaan.`
-              : `Maximum ${MAX_CAROUSEL_SLIDES} slides allowed.`,
+              ? `Maximaal ${rule.maxItems} slides toegestaan.`
+              : `Maximum ${rule.maxItems} slides allowed.`,
             'error'
           );
           break;
         }
 
-        const fileKind: ActiveUploadState['fileKind'] = isVideo
-          ? 'video'
-          : isPdf
-          ? 'document'
-          : 'image';
         const sizeLabel = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
 
         setActiveUpload({
@@ -516,7 +499,7 @@ export function ComposerView({
 
         const slide: PlatformSlide = { ...uploaded, altText: '' };
 
-        if (uploaded.mediaType === 'document') {
+        if (scope === 'shared' && uploaded.mediaType === 'document') {
           setEnabled((prev) => ({ ...prev, linkedin: true }));
           updateOverride('linkedin', (cur) => ({
             ...cur,
@@ -535,25 +518,8 @@ export function ComposerView({
           return;
         }
 
-        if (uploaded.mediaType === 'video') {
-          if (scope === 'shared') {
-            setShared((prev) => ({
-              ...prev,
-              media: [slide],
-            }));
-          } else {
-            updateOverride(scope, (cur) => ({
-              ...cur,
-              postType: scope === 'linkedin' ? 'video' : cur.postType === 'story' ? 'story' : 'reel',
-              media: [slide],
-            }));
-          }
-          setSlideIdxByScope((prev) => ({ ...prev, [scope]: 0 }));
-          return;
-        }
-
-        if (allowMultiple) {
-          currentImages = [...currentImages, slide];
+        if (rule.allowMultiple) {
+          currentSlides = sanitizeMediaForRule([...currentSlides, slide], rule);
         } else if (scope === 'shared') {
           setShared((prev) => ({ ...prev, media: [slide] }));
           setSlideIdxByScope((prev) => ({ ...prev, shared: 0 }));
@@ -565,15 +531,11 @@ export function ComposerView({
         }
       }
 
-      if (currentImages.length > 0) {
-        if (scope === 'shared') {
-          setShared((prev) => ({ ...prev, media: currentImages }));
-        } else {
-          updateOverride(scope, (cur) => ({ ...cur, media: currentImages }));
-        }
+      if (rule.allowMultiple && currentSlides.length > 0 && scope !== 'shared') {
+        updateOverride(scope, (cur) => ({ ...cur, media: currentSlides }));
         setSlideIdxByScope((prev) => ({
           ...prev,
-          [scope]: Math.max(0, currentImages.length - 1),
+          [scope]: Math.max(0, currentSlides.length - 1),
         }));
       }
     } finally {
@@ -707,9 +669,21 @@ export function ComposerView({
   }
 
   function validatePlatform(plat: Platform, c: PlatformOverrideState): string | null {
+    const rule = getMediaRule(plat, c.postType);
+
+    if (c.media.some((m) => !isMediaKindAllowed(rule, m.mediaType))) {
+      return getIncompatibleMediaMessage(rule, locale);
+    }
+
+    if (c.media.length > rule.maxItems) {
+      return locale === 'nl'
+        ? `Maximaal ${rule.maxItems} mediabestand${rule.maxItems === 1 ? '' : 'en'} toegestaan voor dit berichttype.`
+        : `Maximum ${rule.maxItems} media item${rule.maxItems === 1 ? '' : 's'} allowed for this post type.`;
+    }
+
     if (plat === 'instagram') {
       if (c.media.length === 0) return t.igWarn;
-      if (c.postType === 'carousel' && c.media.filter((m) => m.mediaType === 'image').length < 2) {
+      if (c.postType === 'carousel' && c.media.length < rule.minItems) {
         return locale === 'nl'
           ? 'Instagram Carrousel vereist minstens 2 foto’s.'
           : 'Instagram Carousel requires at least 2 photos.';
@@ -722,7 +696,7 @@ export function ComposerView({
     }
 
     if (plat === 'facebook') {
-      if (c.postType === 'album' && c.media.filter((m) => m.mediaType === 'image').length < 2) {
+      if (c.postType === 'album' && c.media.length < rule.minItems) {
         return locale === 'nl'
           ? 'Facebook Foto-album vereist minstens 2 foto’s.'
           : 'Facebook Photo Album requires at least 2 photos.';
@@ -872,17 +846,36 @@ export function ComposerView({
     Math.max(0, activeMedia.length - 1)
   );
   const currentSlide = activeMedia[activeSlideIndex] || null;
-  const allowMultiple = isMultiAllowed(activeScope, activePlatformState?.postType);
-  const acceptAttr = getAcceptForScope(
-    activeScope,
-    activePlatformState?.postType,
-    enabled.linkedin
-  );
+  const activeRule = getMediaRule(activeScope, activePlatformState?.postType, {
+    linkedinEnabled: enabled.linkedin,
+  });
+  const allowMultiple = activeRule.allowMultiple;
+  const acceptAttr = activeRule.acceptAttr;
+  const existingIdsKey = activeMedia.map((m) => m.id).join(',');
+  const currentPickerContext: MediaPickerContext = {
+    scope: activeScope,
+    postType: activePlatformState?.postType,
+    rule: activeRule,
+    existingIds: activeMedia.map((m) => m.id),
+  };
+
+  useEffect(() => {
+    onComposerContextChange?.({
+      scope: activeScope,
+      postType: activePlatformState?.postType,
+      rule: getMediaRule(activeScope, activePlatformState?.postType, {
+        linkedinEnabled: enabled.linkedin,
+      }),
+      existingIds: existingIdsKey ? existingIdsKey.split(',') : [],
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeScope, activePlatformState?.postType, enabled.linkedin, existingIdsKey]);
+
   const canAddMoreSlides =
     allowMultiple &&
     activeMedia.length > 0 &&
-    activeMedia.every((m) => m.mediaType === 'image') &&
-    activeMedia.length < MAX_CAROUSEL_SLIDES;
+    activeMedia.every((m) => isMediaKindAllowed(activeRule, m.mediaType)) &&
+    activeMedia.length < activeRule.maxItems;
 
   const showDocumentTitle =
     (isSharedScope && shared.media[0]?.mediaType === 'document') ||
@@ -1143,7 +1136,7 @@ export function ComposerView({
                   </span>
                   <button
                     type="button"
-                    onClick={() => onOpenMediaForScope(activeScope)}
+                    onClick={() => onOpenMediaForScope(currentPickerContext)}
                     className="text-xs font-semibold text-[#0891B2] hover:text-[#0F766E] hover:underline cursor-pointer transition-colors"
                   >
                     {t.mediaFromLib}
@@ -1364,31 +1357,47 @@ export function ComposerView({
                       ))}
 
                       {canAddMoreSlides && (
-                        <button
-                          type="button"
-                          disabled={uploadingMedia}
-                          onClick={() => fileInputRef.current?.click()}
-                          className="min-h-[122px] rounded-xl border border-dashed border-[#C4D5E2] bg-white hover:border-[#0ABAB5] hover:bg-[#E6F7F7] flex flex-col items-center justify-center gap-1.5 p-2 text-center cursor-pointer transition-colors disabled:opacity-60"
-                        >
-                          {uploadingMedia ? (
-                            <Loader2
-                              className="h-5 w-5 text-[#0891B2] animate-spin"
-                              strokeWidth={1.75}
-                            />
-                          ) : (
-                            <Plus className="h-5 w-5 text-[#0891B2]" strokeWidth={1.5} />
-                          )}
-                          <span className="text-xs font-semibold text-[#0F172A]">
-                            {uploadingMedia
-                              ? uploadingLabel
-                              : locale === 'nl'
-                              ? 'Slide'
-                              : 'Add slide'}
-                          </span>
-                          <span className="text-[11px] text-[#52637A] tabular-nums">
-                            {activeMedia.length}/{MAX_CAROUSEL_SLIDES}
-                          </span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={uploadingMedia}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="min-h-[122px] rounded-xl border border-dashed border-[#C4D5E2] bg-white hover:border-[#0ABAB5] hover:bg-[#E6F7F7] flex flex-col items-center justify-center gap-1.5 p-2 text-center cursor-pointer transition-colors disabled:opacity-60"
+                          >
+                            {uploadingMedia ? (
+                              <Loader2
+                                className="h-5 w-5 text-[#0891B2] animate-spin"
+                                strokeWidth={1.75}
+                              />
+                            ) : (
+                              <Plus className="h-5 w-5 text-[#0891B2]" strokeWidth={1.5} />
+                            )}
+                            <span className="text-xs font-semibold text-[#0F172A]">
+                              {uploadingMedia
+                                ? uploadingLabel
+                                : locale === 'nl'
+                                ? 'Slide'
+                                : 'Add slide'}
+                            </span>
+                            <span className="text-[11px] text-[#52637A] tabular-nums">
+                              {activeMedia.length}/{MAX_CAROUSEL_SLIDES}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => onOpenMediaForScope(currentPickerContext)}
+                            className="min-h-[122px] rounded-xl border border-dashed border-[#C4D5E2] bg-[#F8FBFD] hover:border-[#0ABAB5] hover:bg-[#E6F7F7] flex flex-col items-center justify-center gap-1.5 p-2 text-center cursor-pointer transition-colors"
+                          >
+                            <ImageIcon className="h-5 w-5 text-[#0891B2]" strokeWidth={1.5} />
+                            <span className="text-xs font-semibold text-[#0F172A]">
+                              {locale === 'nl' ? 'Uit bibliotheek' : 'From Library'}
+                            </span>
+                            <span className="text-[11px] text-[#52637A]">
+                              {locale === 'nl' ? 'Meerdere kiezen' : 'Pick slides'}
+                            </span>
+                          </button>
+                        </>
                       )}
                     </div>
 

@@ -19,7 +19,12 @@ import {
 import type { BufferChannelInfo, PostAnalyticsItem } from '@/lib/publishers/types';
 import { AnalyticsView } from './AnalyticsView';
 import { BufferConnectorDrawer } from './BufferConnectorDrawer';
-import { type ComposerScope, ComposerView } from './ComposerView';
+import {
+  getMediaRule,
+  type ComposerScope,
+  type MediaPickerContext,
+} from '@/lib/media-rules';
+import { ComposerView } from './ComposerView';
 import { type ActiveUploadState } from './FileUploadProgressCard';
 import { MediaView } from './MediaView';
 import { PlanningView } from './PlanningView';
@@ -115,10 +120,14 @@ export function SocialHubApp() {
   const [mediaItems, setMediaItems] = useState<LocalMediaItem[]>([]);
   const [uploadingMediaLibrary, setUploadingMediaLibrary] = useState(false);
   const [mediaUploadState, setMediaUploadState] = useState<ActiveUploadState | null>(null);
-  const [mediaTargetScope, setMediaTargetScope] = useState<ComposerScope>('shared');
+  const [mediaPickerContext, setMediaPickerContext] = useState<MediaPickerContext>({
+    scope: 'shared',
+    rule: getMediaRule('shared', undefined, { linkedinEnabled: true }),
+    existingIds: [],
+  });
   const [pendingMediaAttachment, setPendingMediaAttachment] = useState<{
     scope: ComposerScope;
-    item: LocalMediaItem;
+    items: LocalMediaItem[];
   } | null>(null);
   const [posts, setPosts] = useState<LocalScheduledPost[]>([]);
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
@@ -705,8 +714,9 @@ export function SocialHubApp() {
               pendingMediaAttachment={pendingMediaAttachment}
               onConsumePendingMedia={clearPendingMedia}
               onUploadSingleFile={uploadSingleFileToSupabase}
-              onOpenMediaForScope={(scope) => {
-                setMediaTargetScope(scope);
+              onComposerContextChange={setMediaPickerContext}
+              onOpenMediaForScope={(ctx) => {
+                setMediaPickerContext(ctx);
                 setActiveView('media');
               }}
               onSavePost={handleSavePost}
@@ -739,10 +749,19 @@ export function SocialHubApp() {
                 items={mediaItems}
                 uploading={uploadingMediaLibrary}
                 activeUpload={mediaUploadState}
+                pickerContext={mediaPickerContext}
                 onUploadFiles={(files) => void handleUploadMediaFiles(files)}
                 onDeleteItem={(id) => void handleDeleteMedia(id)}
-                onUseItem={(item) => {
-                  setPendingMediaAttachment({ scope: mediaTargetScope, item });
+                onCancelPicker={() => setActiveView('compose')}
+                onUseItems={(selectedItems) => {
+                  if (!selectedItems.length) return;
+                  const bounded = mediaPickerContext.rule.allowMultiple
+                    ? selectedItems.slice(0, mediaPickerContext.rule.maxItems)
+                    : selectedItems.slice(0, 1);
+                  setPendingMediaAttachment({
+                    scope: mediaPickerContext.scope,
+                    items: bounded,
+                  });
                   setActiveView('compose');
                 }}
               />
