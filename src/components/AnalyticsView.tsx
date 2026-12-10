@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
-import { BarChart3, Eye, Heart, Plug, RefreshCw, Send, TrendingUp } from 'lucide-react';
+import { BarChart3, Eye, Heart, Layers, Plug, RefreshCw, Send, TrendingUp } from 'lucide-react';
 import { COPY, type Locale } from '@/lib/i18n';
 import type { Platform, PostAnalyticsItem } from '@/lib/publishers/types';
 import { PlatformIcon } from './PlatformIcon';
@@ -671,17 +671,27 @@ export function AnalyticsView({
 
                     {/* Always-Visible Active Post Summary Strip */}
                     {activePost && (
-                      <div className="mt-3 p-3 rounded-xl bg-[#E8F1F6]/85 border border-[#D5E2EC] flex flex-wrap items-center justify-between gap-3 text-xs">
-                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <PlatformIcon platform={activePost.platform} size={15} className="shrink-0" />
-                          <span className="font-semibold text-[#0F172A] truncate">
+                      <div className="mt-3 p-3 rounded-xl bg-[#E8F1F6]/85 border border-[#D5E2EC] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 text-xs overflow-hidden">
+                        <div className="w-full sm:w-auto sm:flex-1 flex items-center gap-2 min-w-0">
+                          {platformFilter === 'all' ? (
+                            <span
+                              aria-label={locale === 'nl' ? 'Alle kanalen' : 'All channels'}
+                              title={locale === 'nl' ? 'Alle kanalen' : 'All channels'}
+                              className="h-[18px] w-[18px] rounded-[5px] bg-[#E6F7F7] border border-[#99E2DF] text-[#0F766E] inline-flex items-center justify-center shrink-0"
+                            >
+                              <Layers className="h-3 w-3" strokeWidth={2} />
+                            </span>
+                          ) : (
+                            <PlatformIcon platform={platformFilter} size={15} className="shrink-0" />
+                          )}
+                          <span className="font-semibold text-[#0F172A] truncate min-w-0 flex-1">
                             {activePost.text || activePost.id}
                           </span>
-                          <span className="text-[#52637A] shrink-0 tabular-nums">
+                          <span className="text-[11px] text-[#52637A] shrink-0 tabular-nums">
                             {activePost.dueAt ? activePost.dueAt.slice(0, 10) : '—'}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0 tabular-nums">
+                        <div className="w-full sm:w-auto flex flex-wrap items-center gap-1.5 sm:shrink-0 tabular-nums">
                           <span className="px-2 py-0.5 rounded-md bg-white border border-[#D5E2EC] text-[#52637A]">
                             <strong className="text-[#0F172A]">
                               {activePost.impressions !== null
