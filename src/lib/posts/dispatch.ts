@@ -10,6 +10,7 @@ export interface StoredSlide {
   url: string;
   filename?: string;
   altText?: string;
+  thumbnailUrl?: string;
 }
 
 export interface StoredPlatformTarget {
@@ -22,6 +23,7 @@ export interface StoredPlatformTarget {
   mediaUrls?: string[];
   slides?: StoredSlide[];
   documentTitle?: string;
+  thumbnailUrl?: string;
 }
 
 export interface SocialPostRow {
@@ -40,11 +42,24 @@ export interface SocialPostRow {
   updated_at: string;
 }
 
+function findFallbackThumbnailUrl(row: SocialPostRow): string | undefined {
+  for (const target of row.platforms) {
+    if (target.mediaType === 'image' || target.mediaType === 'carousel') {
+      const slideUrl = target.slides?.[0]?.url;
+      if (slideUrl && slideUrl.startsWith('https://')) return slideUrl;
+      const mediaUrl = target.mediaUrls?.[0];
+      if (mediaUrl && mediaUrl.startsWith('https://')) return mediaUrl;
+    }
+  }
+  return undefined;
+}
+
 function buildMediaInputsForTarget(
   target: StoredPlatformTarget,
   fallbackType: SocialPostRow['media_type'],
   fallbackUrls: string[],
-  fallbackLabel: string | null
+  fallbackLabel: string | null,
+  fallbackThumbnailUrl?: string
 ): MediaAssetInput[] {
   const effectiveType = target.mediaType ?? fallbackType;
   if (effectiveType === 'none') return [];
@@ -67,6 +82,9 @@ function buildMediaInputsForTarget(
             ? target.documentTitle?.trim() || s.filename || 'Document.pdf'
             : s.filename,
         altText: s.altText,
+        ...(assetType === 'document'
+          ? { thumbnailUrl: s.thumbnailUrl || target.thumbnailUrl || fallbackThumbnailUrl }
+          : {}),
       }));
   }
 
@@ -81,6 +99,9 @@ function buildMediaInputsForTarget(
         ? target.documentTitle?.trim() || fallbackLabel || 'Document.pdf'
         : fallbackLabel || undefined,
     altText: target.altText,
+    ...(assetType === 'document'
+      ? { thumbnailUrl: target.thumbnailUrl || fallbackThumbnailUrl }
+      : {}),
   }));
 }
 
@@ -113,6 +134,7 @@ export async function dispatchPostRow(
   }
 
   const channelMap = await resolveChannelIdMap();
+  const fallbackThumbnailUrl = findFallbackThumbnailUrl(row);
   const results: Array<{
     platform: Platform;
     success: boolean;
@@ -129,7 +151,8 @@ export async function dispatchPostRow(
       target,
       row.media_type,
       row.media_urls,
-      row.media_label
+      row.media_label,
+      fallbackThumbnailUrl
     );
 
     const res = await publishViaBuffer({

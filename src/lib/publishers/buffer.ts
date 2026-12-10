@@ -10,6 +10,25 @@ import type {
 } from './types';
 
 const BUFFER_GRAPHQL_ENDPOINT = 'https://api.buffer.com';
+const FALLBACK_DOCUMENT_THUMBNAIL_URL =
+  'https://goossens-social-hub.vercel.app/brand/goossens-icon.jpg';
+
+function resolveDefaultDocumentThumbnailUrl(): string {
+  const explicit = (process.env.DOCUMENT_THUMBNAIL_URL || '').trim();
+  if (explicit.startsWith('https://')) return explicit;
+
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/$/, '');
+  if (appUrl.startsWith('https://') && !appUrl.includes('localhost')) {
+    return `${appUrl}/brand/goossens-icon.jpg`;
+  }
+
+  const vercelProd = (process.env.VERCEL_PROJECT_PRODUCTION_URL || '').trim();
+  if (vercelProd && !vercelProd.includes('localhost')) {
+    return `https://${vercelProd}/brand/goossens-icon.jpg`;
+  }
+
+  return FALLBACK_DOCUMENT_THUMBNAIL_URL;
+}
 
 interface GraphQLResponse<T> {
   data?: T;
@@ -211,10 +230,15 @@ export async function publishViaBuffer(payload: PublishPayload): Promise<Publish
         };
       }
       if (m.type === 'document') {
+        const docTitle = (m.filename || 'Document.pdf').trim() || 'Document.pdf';
+        const thumb =
+          m.thumbnailUrl && m.thumbnailUrl.startsWith('https://')
+            ? m.thumbnailUrl
+            : resolveDefaultDocumentThumbnailUrl();
         return {
           document: m.bufferAssetId
-            ? { id: m.bufferAssetId, title: m.filename || 'Document.pdf' }
-            : { url: m.url, title: m.filename || 'Document.pdf' },
+            ? { id: m.bufferAssetId, title: docTitle }
+            : { url: m.url, title: docTitle, thumbnailUrl: thumb },
         };
       }
       const slideAlt = (m.altText || payload.altText || '').trim();
