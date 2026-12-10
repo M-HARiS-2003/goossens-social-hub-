@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import {
   COPY,
   type Locale,
@@ -13,7 +13,6 @@ import {
 import type { BufferChannelInfo, PostAnalyticsItem } from '@/lib/publishers/types';
 import { AnalyticsView } from './AnalyticsView';
 import { BufferConnectorDrawer } from './BufferConnectorDrawer';
-import { CommandPalette } from './CommandPalette';
 import { type ComposerScope, ComposerView } from './ComposerView';
 import { MediaView } from './MediaView';
 import { PlanningView } from './PlanningView';
@@ -34,12 +33,11 @@ export function SocialHubApp() {
   const [locale, setLocale] = useState<Locale>('nl');
   const [activeView, setActiveView] = useState<ViewId>('compose');
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [planningMode, setPlanningMode] = useState<'list' | 'calendar'>('list');
   const [planningFilter, setPlanningFilter] = useState<'all' | 'scheduled' | 'draft'>('all');
   const [connectorOpen, setConnectorOpen] = useState(false);
 
-  // Buffer status
+  // Channel connection status
   const [bufferConfigured, setBufferConfigured] = useState(false);
   const [bufferChannels, setBufferChannels] = useState<BufferChannelInfo[]>([]);
   const [bufferError, setBufferError] = useState<string | undefined>(undefined);
@@ -52,8 +50,9 @@ export function SocialHubApp() {
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [analyticsError, setAnalyticsError] = useState<string | undefined>(undefined);
 
-  // Supabase-backed state
+  // Media & Scheduled posts state
   const [mediaItems, setMediaItems] = useState<LocalMediaItem[]>([]);
+  const [uploadingMediaLibrary, setUploadingMediaLibrary] = useState(false);
   const [mediaTargetScope, setMediaTargetScope] = useState<ComposerScope>('shared');
   const [pendingMediaAttachment, setPendingMediaAttachment] = useState<{
     scope: ComposerScope;
@@ -151,7 +150,7 @@ export function SocialHubApp() {
     const machineRef = file.name.replace(/\.[^.]+$/, '');
     const mimeType = file.type || 'application/octet-stream';
 
-    // Direct browser -> Supabase Storage signed URL (bypasses Vercel 4.5 MB limit)
+    // Direct browser -> Storage signed URL (bypasses 4.5 MB serverless limit)
     const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
     const supabaseAnon = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
 
@@ -214,15 +213,11 @@ export function SocialHubApp() {
         }>(regRes);
 
         if (!regRes.ok || !regData.item) {
-          throw new Error(regData.error || regData._rawError || 'Metadata registration failed');
+          throw new Error(regData.error || regData._rawError || 'Upload failed');
         }
 
         setMediaItems((prev) => [regData.item!, ...prev]);
-        showToast(
-          locale === 'nl'
-            ? 'Bestand opgeslagen in Supabase Storage.'
-            : 'Uploaded to Supabase Storage.'
-        );
+        showToast(locale === 'nl' ? 'Bestand geüpload.' : 'Uploaded.');
         return regData.item;
       } catch (err) {
         if (file.size >= 4 * 1024 * 1024) {
@@ -249,19 +244,13 @@ export function SocialHubApp() {
         showToast(
           data.error ||
             data._rawError ||
-            (locale === 'nl'
-              ? 'Upload mislukt — controleer SUPABASE_SERVICE_ROLE_KEY.'
-              : 'Upload failed — check SUPABASE_SERVICE_ROLE_KEY in environment variables.')
+            (locale === 'nl' ? 'Upload mislukt.' : 'Upload failed.')
         );
         return null;
       }
 
       setMediaItems((prev) => [data.item!, ...prev]);
-      showToast(
-        locale === 'nl'
-          ? 'Bestand opgeslagen in Supabase Storage.'
-          : 'Uploaded to Supabase Storage.'
-      );
+      showToast(locale === 'nl' ? 'Bestand geüpload.' : 'Uploaded.');
       return data.item;
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Upload failed');
@@ -270,17 +259,22 @@ export function SocialHubApp() {
   }
 
   async function handleUploadMediaFiles(files: FileList) {
-    let uploadedCount = 0;
-    for (const file of Array.from(files)) {
-      const item = await uploadSingleFileToSupabase(file);
-      if (item) uploadedCount += 1;
-    }
-    if (uploadedCount > 1) {
-      showToast(
-        locale === 'nl'
-          ? `${uploadedCount} bestanden opgeslagen in Supabase.`
-          : `Uploaded ${uploadedCount} files to Supabase.`
-      );
+    setUploadingMediaLibrary(true);
+    try {
+      let uploadedCount = 0;
+      for (const file of Array.from(files)) {
+        const item = await uploadSingleFileToSupabase(file);
+        if (item) uploadedCount += 1;
+      }
+      if (uploadedCount > 1) {
+        showToast(
+          locale === 'nl'
+            ? `${uploadedCount} bestanden geüpload.`
+            : `${uploadedCount} files uploaded.`
+        );
+      }
+    } finally {
+      setUploadingMediaLibrary(false);
     }
   }
 
@@ -330,7 +324,7 @@ export function SocialHubApp() {
       }>(res);
 
       if (!res.ok || !data.post) {
-        showToast(data.error || data._rawError || 'Failed to save post to Supabase.');
+        showToast(data.error || data._rawError || 'Failed to save post.');
         return false;
       }
 
@@ -340,11 +334,7 @@ export function SocialHubApp() {
       if (mode === 'now') {
         const failed = (data.results || []).filter((r) => !r.success);
         if (failed.length === 0) {
-          showToast(
-            locale === 'nl'
-              ? 'Bericht opgeslagen in Supabase en gepubliceerd via Buffer!'
-              : 'Saved in Supabase and published via Buffer!'
-          );
+          showToast(locale === 'nl' ? 'Gepubliceerd!' : 'Published!');
           if (analyticsLoaded) void loadAnalytics();
         } else {
           showToast(
@@ -355,11 +345,11 @@ export function SocialHubApp() {
         showToast(
           mode === 'draft'
             ? locale === 'nl'
-              ? 'Concept opgeslagen in Supabase.'
-              : 'Draft saved in Supabase.'
+              ? 'Concept opgeslagen.'
+              : 'Draft saved.'
             : locale === 'nl'
-            ? 'Bericht ingepland in Supabase.'
-            : 'Post scheduled in Supabase.'
+            ? 'Bericht ingepland.'
+            : 'Post scheduled.'
         );
       }
       return true;
@@ -391,9 +381,7 @@ export function SocialHubApp() {
       if (analyticsLoaded) void loadAnalytics();
       const failed = (data.results || []).filter((r) => !r.success);
       if (failed.length === 0) {
-        showToast(
-          locale === 'nl' ? 'Bericht verzonden via Buffer!' : 'Dispatched via Buffer!'
-        );
+        showToast(locale === 'nl' ? 'Verzonden!' : 'Sent!');
       } else {
         showToast(failed.map((f) => `${f.platform}: ${f.errorMessage}`).join(' | '));
       }
@@ -417,9 +405,7 @@ export function SocialHubApp() {
         return;
       }
       await loadSupabaseData();
-      showToast(
-        locale === 'nl' ? 'Planningstijd bijgewerkt.' : 'Schedule time updated.'
-      );
+      showToast(locale === 'nl' ? 'Planningstijd bijgewerkt.' : 'Schedule time updated.');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Reschedule failed');
     }
@@ -458,18 +444,6 @@ export function SocialHubApp() {
     setPendingMediaAttachment(null);
   }, []);
 
-  // Global Cmd+K / Ctrl+K shortcut for Command Palette
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
   const handleSelectNav = useCallback(
     (
       view: ViewId,
@@ -498,7 +472,7 @@ export function SocialHubApp() {
   }, [activeView, locale, planningMode, planningFilter]);
 
   return (
-    <div className="min-h-screen flex bg-[#F7F6F3] text-[#14161F]">
+    <div className="min-h-screen flex text-[#0F172A]">
       <Sidebar
         isOpen={sidebarOpen}
         locale={locale}
@@ -506,7 +480,6 @@ export function SocialHubApp() {
         planningMode={planningMode}
         planningFilter={planningFilter}
         onSelectNav={handleSelectNav}
-        onOpenSearch={() => setSearchOpen(true)}
         bufferConfigured={bufferConfigured}
         onOpenConnector={() => setConnectorOpen(true)}
         planCount={posts.length}
@@ -515,14 +488,47 @@ export function SocialHubApp() {
       />
 
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Slim h-14 Sticky Top Bar */}
-        <header className="h-14 bg-white/80 backdrop-blur-md border-b border-black/[0.06] px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20 shrink-0">
+        {/* Mobile Full Dark Header (#0E0F12) */}
+        <header className="md:hidden bg-[#0E0F12] text-white px-4 py-3 border-b border-[#1F222A] flex items-center justify-between gap-3 sticky top-0 z-20 shrink-0">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand/goossens-logo-white.png"
+            alt="Goossens Heftrucks"
+            className="h-7 w-auto object-contain"
+          />
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex rounded-lg bg-[#15171E] p-0.5 border border-[#262A36]">
+              <button
+                type="button"
+                onClick={() => setLocale('nl')}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                  locale === 'nl' ? 'bg-[#D94E00] text-white' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                NL
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale('en')}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                  locale === 'en' ? 'bg-[#D94E00] text-white' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Desktop Slim h-14 Sticky Frosted Top Bar */}
+        <header className="hidden md:flex h-14 bg-white/75 backdrop-blur-xl border-b border-[#DDE5EE]/80 px-6 items-center justify-between gap-3 sticky top-0 z-20 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
               aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-              className="hidden md:inline-flex p-1.5 rounded-lg text-gray-500 hover:bg-black/[0.04] hover:text-[#14161F] transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-[#52637A] hover:bg-[#E8F1F6] hover:text-[#0F172A] transition-all active:scale-95 cursor-pointer"
             >
               {sidebarOpen ? (
                 <PanelLeftClose className="w-[18px] h-[18px]" strokeWidth={1.5} />
@@ -531,56 +537,22 @@ export function SocialHubApp() {
               )}
             </button>
 
-            {/* Mobile single compact brand mark */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/brand/goossens-icon.jpg"
-              alt="Goossens"
-              className="md:hidden h-7 w-7 rounded-md object-cover ring-1 ring-black/10 shrink-0"
-            />
-
-            <div className="flex items-center gap-2 text-[13px] text-gray-400 min-w-0">
-              <span className="hidden sm:inline truncate">Goossens Heftrucks</span>
-              <span className="hidden sm:inline">/</span>
-              <span className="font-semibold text-[#14161F] truncate">{breadcrumbTitle}</span>
+            <div className="flex items-center gap-2 text-[13px] text-[#52637A] min-w-0">
+              <span className="truncate">Goossens Heftrucks</span>
+              <span>/</span>
+              <span className="font-semibold text-[#0F172A] truncate">{breadcrumbTitle}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              className="h-8 px-2.5 sm:px-3 rounded-lg bg-[#F3F2EE] hover:bg-black/[0.06] border border-black/[0.06] text-xs text-gray-500 inline-flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5 text-gray-400" strokeWidth={1.5} />
-              <span className="hidden sm:inline">{locale === 'nl' ? 'Zoeken' : 'Search'}</span>
-              <kbd className="hidden md:inline-flex items-center justify-center px-1 text-[10px] font-mono text-gray-400 bg-white border border-black/[0.06] rounded">
-                ⌘K
-              </kbd>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setConnectorOpen(true)}
-              className="h-8 px-2.5 rounded-lg bg-white hover:bg-[#F3F2EE] border border-black/[0.07] text-xs font-medium text-[#14161F] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  bufferConfigured ? 'bg-[#069991]' : 'bg-amber-500'
-                }`}
-              />
-              <span className="hidden sm:inline">Buffer:</span>
-              <span>{bufferConfigured ? 'OK' : 'Setup'}</span>
-            </button>
-
-            <div className="inline-flex rounded-lg bg-[#F3F2EE] p-0.5 border border-black/[0.06]">
+            <div className="inline-flex rounded-lg bg-[#E8F1F6]/90 p-0.5 border border-[#D5E2EC]">
               <button
                 type="button"
                 onClick={() => setLocale('nl')}
-                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all active:scale-95 cursor-pointer ${
                   locale === 'nl'
-                    ? 'bg-white text-[#14161F] shadow-xs'
-                    : 'text-gray-500 hover:text-[#14161F]'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-[#52637A] hover:text-[#0F172A]'
                 }`}
               >
                 NL
@@ -588,10 +560,10 @@ export function SocialHubApp() {
               <button
                 type="button"
                 onClick={() => setLocale('en')}
-                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all active:scale-95 cursor-pointer ${
                   locale === 'en'
-                    ? 'bg-white text-[#14161F] shadow-xs'
-                    : 'text-gray-500 hover:text-[#14161F]'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-[#52637A] hover:text-[#0F172A]'
                 }`}
               >
                 EN
@@ -602,7 +574,7 @@ export function SocialHubApp() {
 
         <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 pb-24 md:pb-12 max-w-[1260px] w-full mx-auto">
           {/* Keep ComposerView mounted so switching to Media Library & back never loses work */}
-          <div className={activeView === 'compose' ? '' : 'hidden'}>
+          <div className={activeView === 'compose' ? 'animate-view-enter' : 'hidden'}>
             <ComposerView
               locale={locale}
               initialDraft={editingDraft}
@@ -620,63 +592,54 @@ export function SocialHubApp() {
           </div>
 
           {activeView === 'planning' && (
-            <PlanningView
-              locale={locale}
-              posts={posts}
-              dispatchingId={dispatchingId}
-              mode={planningMode}
-              onModeChange={setPlanningMode}
-              statusFilter={planningFilter}
-              onStatusFilterChange={setPlanningFilter}
-              onDeletePost={(id) => void handleDeletePost(id)}
-              onDispatchPost={(id, onlyFailed) => void handleDispatchPost(id, onlyFailed)}
-              onReschedulePost={handleReschedulePost}
-              onEditDraft={handleEditDraft}
-            />
+            <div key="planning" className="animate-view-enter">
+              <PlanningView
+                locale={locale}
+                posts={posts}
+                dispatchingId={dispatchingId}
+                mode={planningMode}
+                onModeChange={setPlanningMode}
+                statusFilter={planningFilter}
+                onStatusFilterChange={setPlanningFilter}
+                onDeletePost={(id) => void handleDeletePost(id)}
+                onDispatchPost={(id, onlyFailed) => void handleDispatchPost(id, onlyFailed)}
+                onReschedulePost={handleReschedulePost}
+                onEditDraft={handleEditDraft}
+              />
+            </div>
           )}
 
           {activeView === 'media' && (
-            <MediaView
-              locale={locale}
-              items={mediaItems}
-              onUploadFiles={(files) => void handleUploadMediaFiles(files)}
-              onDeleteItem={(id) => void handleDeleteMedia(id)}
-              onUseItem={(item) => {
-                setPendingMediaAttachment({ scope: mediaTargetScope, item });
-                setActiveView('compose');
-              }}
-            />
+            <div key="media" className="animate-view-enter">
+              <MediaView
+                locale={locale}
+                items={mediaItems}
+                uploading={uploadingMediaLibrary}
+                onUploadFiles={(files) => void handleUploadMediaFiles(files)}
+                onDeleteItem={(id) => void handleDeleteMedia(id)}
+                onUseItem={(item) => {
+                  setPendingMediaAttachment({ scope: mediaTargetScope, item });
+                  setActiveView('compose');
+                }}
+              />
+            </div>
           )}
 
           {activeView === 'analytics' && (
-            <AnalyticsView
-              locale={locale}
-              configured={analyticsConfigured}
-              posts={analyticsPosts}
-              loading={analyticsLoading}
-              error={analyticsError}
-              onRefresh={() => void loadAnalytics()}
-              onOpenConnector={() => setConnectorOpen(true)}
-            />
+            <div key="analytics" className="animate-view-enter">
+              <AnalyticsView
+                locale={locale}
+                configured={analyticsConfigured}
+                posts={analyticsPosts}
+                loading={analyticsLoading}
+                error={analyticsError}
+                onRefresh={() => void loadAnalytics()}
+                onOpenConnector={() => setConnectorOpen(true)}
+              />
+            </div>
           )}
         </main>
       </div>
-
-      <CommandPalette
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        locale={locale}
-        posts={posts}
-        mediaItems={mediaItems}
-        onNavigate={handleSelectNav}
-        onOpenConnector={() => setConnectorOpen(true)}
-        onToggleLocale={() => setLocale((l) => (l === 'nl' ? 'en' : 'nl'))}
-        onSelectDraft={handleEditDraft}
-        onUseMedia={(item) => {
-          setPendingMediaAttachment({ scope: 'shared', item });
-          setActiveView('compose');
-        }}
-      />
 
       <BufferConnectorDrawer
         open={connectorOpen}
@@ -693,7 +656,7 @@ export function SocialHubApp() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed right-5 bottom-20 md:bottom-6 z-50 bg-[#14161F]/95 backdrop-blur-md text-white px-4 py-3 rounded-xl border border-white/10 shadow-xl text-sm font-medium max-w-sm flex items-center gap-2.5"
+          className="animate-panel-pop fixed right-5 bottom-20 md:bottom-6 z-50 bg-[#14161F]/95 backdrop-blur-md text-white px-4 py-3 rounded-xl border border-white/10 shadow-xl text-sm font-medium max-w-sm flex items-center gap-2.5"
         >
           <span className="h-2 w-2 rounded-full bg-[#D94E00] shrink-0" />
           <span>{toast}</span>

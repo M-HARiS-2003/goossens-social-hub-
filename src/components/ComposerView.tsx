@@ -2,15 +2,22 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlignLeft,
   ArrowLeft,
   ArrowRight,
+  CalendarClock,
   ChevronLeft,
   ChevronRight,
+  Clock,
   FileText,
   Film,
+  Hash,
   Image as ImageIcon,
+  Link2,
+  Loader2,
   Plus,
   RotateCcw,
+  Send,
   Sparkles,
   Upload,
   X,
@@ -23,6 +30,8 @@ import type {
   Platform,
   PlatformPostType,
 } from '@/lib/publishers/types';
+import { GlassDatePicker } from './GlassDatePicker';
+import { GoossensCheckbox } from './GoossensCheckbox';
 import { PlatformIcon } from './PlatformIcon';
 
 export interface PlatformSlide extends LocalMediaItem {
@@ -173,18 +182,31 @@ export function ComposerView({
     instagram: 0,
   });
 
-  const [pubMode, setPubMode] = useState<'schedule' | 'now'>('schedule');
-  const [schedDate, setSchedDate] = useState(() => {
-    const d = new Date(Date.now() + 86400000);
-    return d.toISOString().slice(0, 10);
-  });
+  const [pubMode, setPubMode] = useState<'schedule' | 'now'>('now');
+  const [schedDate, setSchedDate] = useState('');
   const [schedTime, setSchedTime] = useState('09:00');
   const [aiSpec, setAiSpec] = useState('');
   const [generatingAi, setGeneratingAi] = useState(false);
   const [aiUsageLabel, setAiUsageLabel] = useState<string | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [justDropped, setJustDropped] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const d = new Date(Date.now() + 86400000);
+    setSchedDate(
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+        d.getDate()
+      ).padStart(2, '0')}`
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!justDropped) return;
+    const id = setTimeout(() => setJustDropped(false), 450);
+    return () => clearTimeout(id);
+  }, [justDropped]);
 
   const enabledList = (['linkedin', 'facebook', 'instagram'] as Platform[]).filter(
     (p) => enabled[p]
@@ -688,9 +710,18 @@ export function ComposerView({
       }
     }
 
+    const resolvedSchedDate =
+      schedDate ||
+      (() => {
+        const d = new Date(Date.now() + 86400000);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+          d.getDate()
+        ).padStart(2, '0')}`;
+      })();
+
     const scheduledAt =
       mode === 'schedule'
-        ? new Date(`${schedDate}T${schedTime}:00`).toISOString()
+        ? new Date(`${resolvedSchedDate}T${schedTime}:00`).toISOString()
         : mode === 'now'
         ? new Date().toISOString()
         : null;
@@ -815,52 +846,45 @@ export function ComposerView({
   const previewTypeLabel =
     POST_TYPE_OPTIONS[previewPlatform].find((o) => o.value === previewState.postType)?.[locale] || '';
 
-  const uploadPromptText = (() => {
-    if (uploadingMedia) {
-      return locale === 'nl'
-        ? 'Bezig met uploaden naar Supabase...'
-        : 'Uploading to Supabase Storage...';
-    }
+  const uploadFormatChips = (() => {
     if (isSharedScope) {
-      return locale === 'nl'
-        ? 'Sleep of kies 1 foto of 1 MP4-video (voor carrousel/PDF: open het kanaaltabblad hieronder)'
-        : 'Drop or select 1 photo or 1 MP4 video (for multi-slide carousel or PDF, open the channel tab below)';
+      return ['JPG · PNG', 'MP4 · MOV', locale === 'nl' ? '1 bestand' : '1 file'];
     }
     if (activeScope === 'linkedin' && activePlatformState?.postType === 'document') {
-      return locale === 'nl'
-        ? 'Sleep of kies een PDF-bestand voor LinkedIn Document (PDF)'
-        : 'Drop or select a PDF file for LinkedIn Document (PDF)';
+      return ['PDF'];
     }
     if (isVideoType) {
-      return locale === 'nl'
-        ? 'Sleep of kies een MP4/MOV-video (tot 50 MB)'
-        : 'Drop or select an MP4/MOV video (up to 50 MB)';
+      return ['MP4 · MOV', 'Max 50 MB'];
     }
-    if (activeScope === 'instagram' && activePlatformState?.postType === 'carousel') {
-      return locale === 'nl'
-        ? 'Sleep of kies tot 10 foto’s voor je Instagram Carrousel'
-        : 'Drop or select up to 10 photos for your Instagram Carousel';
+    if (
+      (activeScope === 'instagram' && activePlatformState?.postType === 'carousel') ||
+      (activeScope === 'facebook' && activePlatformState?.postType === 'album')
+    ) {
+      return ['JPG · PNG', locale === 'nl' ? 'Max 10 slides' : 'Max 10 slides'];
     }
-    return t.mediaDrop;
+    return ['JPG · PNG', 'MP4'];
   })();
+
+  const uploadingLabel = locale === 'nl' ? 'Uploaden...' : 'Uploading...';
 
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#14161F]">{t.title}</h1>
-          <p className="text-sm text-gray-500 mt-1">{t.subtitle}</p>
+          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">{t.title}</h1>
+          <p className="text-sm text-[#52637A] mt-0.5">{t.subtitle}</p>
         </div>
-        <span className="text-xs font-medium text-gray-500 bg-white/80 border border-black/[0.06] rounded-full px-3 py-1">
-          {t.tz}
+        <span className="text-xs font-medium text-[#52637A] bg-white/85 backdrop-blur-md border border-[#D5E2EC] rounded-full px-3 py-1 inline-flex items-center gap-1.5 shadow-2xs">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#0ABAB5]" />
+          <span>{t.tz}</span>
         </span>
       </div>
 
       {/* 1. Standalone Channel Selector (ONLY place showing platform logos on Compose) */}
-      <div className="card-calm rounded-2xl p-4 mb-5">
+      <div className="card-calm rounded-2xl p-3.5 sm:p-4 mb-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs font-semibold text-gray-600">
-            {locale === 'nl' ? 'Kies kanalen voor dit bericht:' : 'Select channels for this post:'}
+          <span className="text-xs font-semibold text-[#52637A] uppercase tracking-wider">
+            {locale === 'nl' ? 'Kanalen' : 'Channels'}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {(['linkedin', 'facebook', 'instagram'] as Platform[]).map((plat) => {
@@ -869,19 +893,18 @@ export function ComposerView({
               return (
                 <label
                   key={plat}
-                  className={`min-h-[40px] px-3.5 rounded-xl border flex items-center gap-2 text-sm font-semibold cursor-pointer transition-all ${
+                  className={`group min-h-[40px] px-3.5 rounded-xl border flex items-center gap-2.5 text-sm font-semibold cursor-pointer transition-all active:scale-[0.98] ${
                     isOn
-                      ? 'border-[#14161F]/25 bg-[#F7F6F3] text-[#14161F] shadow-xs'
-                      : 'border-black/[0.07] bg-white text-gray-400 hover:text-gray-600'
+                      ? 'border-[#0ABAB5]/55 bg-[#E6F7F7]/85 text-[#0F172A] shadow-xs'
+                      : 'border-[#D5E2EC] bg-white/85 text-[#52637A] hover:border-[#94A3B8] hover:text-[#0F172A]'
                   }`}
                 >
-                  <input
-                    type="checkbox"
+                  <GoossensCheckbox
                     checked={isOn}
-                    onChange={(e) =>
-                      setEnabled((prev) => ({ ...prev, [plat]: e.target.checked }))
+                    ariaLabel={label}
+                    onChange={(checked) =>
+                      setEnabled((prev) => ({ ...prev, [plat]: checked }))
                     }
-                    className="h-4 w-4 accent-[#D94E00] cursor-pointer"
                   />
                   <PlatformIcon platform={plat} size={17} />
                   <span>{label}</span>
@@ -896,14 +919,16 @@ export function ComposerView({
         {/* Left Column */}
         <div className="flex flex-col gap-5">
           {/* Collapsible AI Helper */}
-          <details className="bg-[#F3F2EE]/90 border border-black/[0.06] rounded-2xl px-4 py-3">
-            <summary className="flex items-center justify-between cursor-pointer list-none text-sm font-semibold text-[#14161F]">
+          <details className="card-calm rounded-2xl px-4 py-3">
+            <summary className="flex items-center justify-between cursor-pointer list-none text-sm font-semibold text-[#0F172A]">
               <span className="inline-flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#D94E00]" strokeWidth={1.5} />
-                {t.aiSummary}
+                <span className="h-7 w-7 rounded-lg bg-[#E6F7F7] border border-[#99E2DF] text-[#0891B2] inline-flex items-center justify-center">
+                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </span>
+                <span>{t.aiSummary}</span>
               </span>
-              <span className="text-xs font-medium text-gray-500 tabular-nums">
-                {aiUsageLabel ? `AI: ${aiUsageLabel}` : t.aiQuota}
+              <span className="text-[11px] font-semibold text-[#52637A] bg-[#E8F1F6] px-2.5 py-0.5 rounded-full tabular-nums">
+                {aiUsageLabel ? `${aiUsageLabel}` : t.aiQuota}
               </span>
             </summary>
             <div className="mt-3 flex flex-col sm:flex-row gap-2">
@@ -912,13 +937,13 @@ export function ComposerView({
                 value={aiSpec}
                 onChange={(e) => setAiSpec(e.target.value)}
                 placeholder={t.aiPlaceholder}
-                className="flex-1 min-h-[42px] px-3.5 rounded-xl border border-black/[0.08] bg-white text-sm"
+                className="flex-1 min-h-[42px] px-3.5 rounded-xl border border-[#D5E2EC] bg-white text-sm text-[#0F172A]"
               />
               <button
                 type="button"
                 disabled={generatingAi}
                 onClick={() => void handleGenerateAiDraft()}
-                className="min-h-[42px] px-4 rounded-xl border border-black/[0.08] bg-white hover:bg-[#F7F6F3] text-sm font-semibold text-[#14161F] cursor-pointer whitespace-nowrap disabled:opacity-60 transition-colors"
+                className="min-h-[42px] px-4 rounded-xl border border-[#D5E2EC] bg-[#E8F1F6] hover:bg-[#DCEAF2] text-sm font-semibold text-[#0F172A] cursor-pointer whitespace-nowrap disabled:opacity-60 transition-colors"
               >
                 {generatingAi ? (locale === 'nl' ? 'Bezig...' : 'Generating...') : t.aiGenerate}
               </button>
@@ -926,10 +951,10 @@ export function ComposerView({
           </details>
 
           {/* 2. Hybrid Composer Card: Shared Default + Text-Only Per-Platform Adaptive Tabs */}
-          <div className="card-calm rounded-2xl overflow-hidden">
+          <div className="card-calm-static rounded-2xl overflow-hidden">
             {/* Pure Segmented Text Tabs (zero repeated logos) */}
             <div
-              className="flex flex-wrap items-center gap-1.5 p-2 bg-[#F3F2EE]/80 border-b border-black/[0.06]"
+              className="flex flex-wrap items-center gap-1.5 p-2 bg-[#E8F1F6]/80 border-b border-[#D5E2EC]"
               role="tablist"
             >
               <button
@@ -937,10 +962,10 @@ export function ComposerView({
                 role="tab"
                 aria-selected={isSharedScope}
                 onClick={() => setActiveScope('shared')}
-                className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all ${
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all active:scale-[0.98] ${
                   isSharedScope
-                    ? 'bg-white text-[#14161F] shadow-xs ring-1 ring-black/[0.06]'
-                    : 'text-gray-600 hover:bg-white/60 hover:text-[#14161F]'
+                    ? 'bg-white text-[#0F172A] shadow-xs ring-1 ring-[#0ABAB5]/25'
+                    : 'text-[#52637A] hover:bg-white/60 hover:text-[#0F172A]'
                 }`}
               >
                 {locale === 'nl' ? 'Algemeen (Alle)' : 'Shared (All)'}
@@ -958,17 +983,17 @@ export function ComposerView({
                     aria-selected={isActive}
                     onClick={() => setActiveScope(plat)}
                     title={isCustom ? (locale === 'nl' ? 'Aangepast' : 'Custom') : undefined}
-                    className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-all ${
+                    className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-all active:scale-[0.98] ${
                       isActive
-                        ? 'bg-white text-[#14161F] shadow-xs ring-1 ring-black/[0.06]'
-                        : 'text-gray-600 hover:bg-white/60 hover:text-[#14161F]'
+                        ? 'bg-white text-[#0F172A] shadow-xs ring-1 ring-[#0ABAB5]/25'
+                        : 'text-[#52637A] hover:bg-white/60 hover:text-[#0F172A]'
                     }`}
                   >
                     <span>{label}</span>
                     {isCustom && (
                       <span
                         aria-label={locale === 'nl' ? 'Aangepast' : 'Custom'}
-                        className="h-1.5 w-1.5 rounded-full bg-[#D94E00]"
+                        className="h-1.5 w-1.5 rounded-full bg-[#0ABAB5]"
                       />
                     )}
                   </button>
@@ -976,16 +1001,16 @@ export function ComposerView({
               })}
             </div>
 
-            <div className="p-5 sm:p-6 space-y-5">
+            <div key={activeScope} className="animate-view-enter p-5 sm:p-6 space-y-5">
               {/* Header for Per-Platform Tab: Post Type + Reset to Shared */}
               {!isSharedScope && activePlatformState && (
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div className="flex-1 min-w-[220px]">
                     <label
                       htmlFor={`type-${activeScope}`}
-                      className="block text-xs font-semibold text-gray-600 mb-1.5"
+                      className="block text-xs font-semibold text-[#52637A] mb-1.5"
                     >
-                      {t.postTypeLabel} ({activeScope.charAt(0).toUpperCase() + activeScope.slice(1)})
+                      {t.postTypeLabel} · {activeScope.charAt(0).toUpperCase() + activeScope.slice(1)}
                     </label>
                     <select
                       id={`type-${activeScope}`}
@@ -993,7 +1018,7 @@ export function ComposerView({
                       onChange={(e) =>
                         handleChangePostType(activeScope, e.target.value as PlatformPostType)
                       }
-                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-black/[0.1] bg-white text-sm font-medium text-[#14161F]"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D5E2EC] bg-white text-sm font-medium text-[#0F172A]"
                     >
                       {POST_TYPE_OPTIONS[activeScope].map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -1013,10 +1038,10 @@ export function ComposerView({
                           return next;
                         })
                       }
-                      className="min-h-[42px] px-3.5 rounded-xl border border-black/[0.08] text-xs font-semibold text-gray-600 hover:bg-[#F3F2EE] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      className="min-h-[42px] px-3.5 rounded-xl border border-[#D5E2EC] text-xs font-semibold text-[#52637A] hover:bg-[#E8F1F6] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      <span>{locale === 'nl' ? 'Herstel naar algemeen' : 'Reset to shared'}</span>
+                      <span>{locale === 'nl' ? 'Herstel' : 'Reset'}</span>
                     </button>
                   )}
                 </div>
@@ -1024,23 +1049,28 @@ export function ComposerView({
 
               {/* Shared OR Platform-Specific Media Uploader */}
               <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-semibold text-gray-600">
-                    {isSharedScope
-                      ? t.mediaTitle
-                      : `${locale === 'nl' ? 'Media voor' : 'Media for'} ${
-                          activeScope.charAt(0).toUpperCase() + activeScope.slice(1)
-                        }`}
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F172A]">
+                    <span className="h-6 w-6 rounded-lg bg-[#E8F1F6] text-[#52637A] inline-flex items-center justify-center">
+                      <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </span>
+                    <span>
+                      {isSharedScope
+                        ? t.mediaTitle
+                        : `${t.mediaTitle} · ${
+                            activeScope.charAt(0).toUpperCase() + activeScope.slice(1)
+                          }`}
+                    </span>
                     {activeMedia.length > 1 && (
-                      <span className="ml-1.5 text-[#D94E00] tabular-nums">
-                        ({activeMedia.length} / {MAX_CAROUSEL_SLIDES})
+                      <span className="text-[#0891B2] tabular-nums">
+                        ({activeMedia.length}/{MAX_CAROUSEL_SLIDES})
                       </span>
                     )}
                   </span>
                   <button
                     type="button"
                     onClick={() => onOpenMediaForScope(activeScope)}
-                    className="text-xs font-semibold text-[#D94E00] hover:underline cursor-pointer"
+                    className="text-xs font-semibold text-[#0891B2] hover:text-[#0F766E] hover:underline cursor-pointer transition-colors"
                   >
                     {t.mediaFromLib}
                   </button>
@@ -1056,29 +1086,89 @@ export function ComposerView({
                 />
 
                 {activeMedia.length === 0 ? (
-                  <button
-                    type="button"
-                    disabled={uploadingMedia}
-                    onClick={() => fileInputRef.current?.click()}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={() => setIsDragging(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setIsDragging(false);
-                      void handleFileChosen(e.dataTransfer.files);
-                    }}
-                    className={`w-full border border-dashed rounded-xl p-6 flex flex-col items-center justify-center gap-2 text-center cursor-pointer transition-colors disabled:opacity-60 ${
-                      isDragging
-                        ? 'border-[#D94E00] bg-[#FFF3EC]'
-                        : 'border-black/[0.14] bg-[#F7F6F3]/70 hover:bg-[#F3F2EE]'
-                    }`}
-                  >
-                    <Upload className="h-5 w-5 text-gray-400" strokeWidth={1.5} />
-                    <span className="text-sm text-gray-600 font-medium">{uploadPromptText}</span>
-                  </button>
+                  uploadingMedia ? (
+                    /* Sculpted Upload Loading Card */
+                    <div className="w-full rounded-2xl border border-[#99E2DF] bg-[#E6F7F7]/75 p-6 flex flex-col items-center justify-center gap-3 text-center">
+                      <div className="w-11 h-11 rounded-2xl bg-white border border-[#99E2DF] shadow-xs flex items-center justify-center">
+                        <Loader2 className="h-5 w-5 text-[#0891B2] animate-spin" strokeWidth={1.75} />
+                      </div>
+                      <div className="text-sm font-semibold text-[#0F172A]">{uploadingLabel}</div>
+                      <div className="w-48 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                        <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-[#0ABAB5] to-[#0284C7] animate-upload-shimmer" />
+                      </div>
+                    </div>
+                  ) : (
+                    /* Lightweight CSS File-Drop Physics Zone */
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDragging(true);
+                      }}
+                      onDragLeave={() => setIsDragging(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setIsDragging(false);
+                        setJustDropped(true);
+                        void handleFileChosen(e.dataTransfer.files);
+                      }}
+                      className={`group w-full border border-dashed rounded-2xl p-6 flex flex-col items-center justify-center gap-3 text-center cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+                        justDropped ? 'animate-drop-bounce' : ''
+                      } ${
+                        isDragging
+                          ? 'scale-[1.01] border-[#0ABAB5] bg-[#E6F7F7]/90 shadow-[0_14px_30px_-14px_rgba(10,186,181,0.38)]'
+                          : 'border-[#C4D5E2] bg-[#EFF6FA]/75 hover:bg-[#E8F4FA] hover:border-[#0ABAB5]/65'
+                      }`}
+                    >
+                      {/* 3-Layer Stacked Mini Cards with Hover/Drag Spring Fan */}
+                      <span className="relative h-14 w-24 flex items-center justify-center">
+                        <span
+                          aria-hidden="true"
+                          className={`absolute h-10 w-8 rounded-lg bg-white border border-[#D5E2EC] shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+                            isDragging
+                              ? '-translate-x-4 -translate-y-1.5 -rotate-14'
+                              : '-translate-x-2 rotate-[-8deg] group-hover:-translate-x-3.5 group-hover:-rotate-12'
+                          }`}
+                        />
+                        <span
+                          aria-hidden="true"
+                          className={`absolute h-10 w-8 rounded-lg bg-[#E6F7F7] border border-[#99E2DF] shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+                            isDragging
+                              ? 'translate-x-4 -translate-y-1.5 rotate-14'
+                              : 'translate-x-2 rotate-[8deg] group-hover:translate-x-3.5 group-hover:rotate-12'
+                          }`}
+                        />
+                        <span
+                          className={`relative z-10 w-11 h-11 rounded-2xl border shadow-xs flex items-center justify-center transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+                            isDragging
+                              ? '-translate-y-1.5 scale-110 bg-[#0ABAB5] border-[#0ABAB5] text-white'
+                              : 'bg-white border-[#D5E2EC] text-[#0891B2] group-hover:-translate-y-0.5'
+                          }`}
+                        >
+                          <Upload className="h-5 w-5" strokeWidth={1.6} />
+                        </span>
+                      </span>
+
+                      <span className="text-sm font-semibold text-[#0F172A]">
+                        {isDragging
+                          ? locale === 'nl'
+                            ? 'Laat los om te uploaden'
+                            : 'Drop to upload'
+                          : t.mediaDrop}
+                      </span>
+                      <span className="flex flex-wrap items-center justify-center gap-1.5">
+                        {uploadFormatChips.map((chip) => (
+                          <span
+                            key={chip}
+                            className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/90 border border-[#D5E2EC] text-[#52637A]"
+                          >
+                            {chip}
+                          </span>
+                        ))}
+                      </span>
+                    </button>
+                  )
                 ) : (
                   <div
                     onDragOver={(e) => {
@@ -1089,14 +1179,33 @@ export function ComposerView({
                     onDrop={(e) => {
                       e.preventDefault();
                       setIsDragging(false);
+                      setJustDropped(true);
                       void handleFileChosen(e.dataTransfer.files);
                     }}
-                    className={`rounded-xl border p-3 transition-colors space-y-3 ${
+                    className={`rounded-2xl border p-3.5 transition-all duration-200 space-y-3 ${
+                      justDropped ? 'animate-drop-bounce' : ''
+                    } ${
                       isDragging
-                        ? 'border-[#D94E00] bg-[#FFF3EC]'
-                        : 'border-black/[0.07] bg-[#F7F6F3]/70'
+                        ? 'border-[#0ABAB5] bg-[#E6F7F7]/90 ring-2 ring-[#0ABAB5]/25'
+                        : 'border-[#D5E2EC] bg-[#EFF6FA]/75'
                     }`}
                   >
+                    {/* Inline Uploading Banner when adding slides */}
+                    {uploadingMedia && (
+                      <div className="p-2.5 rounded-xl bg-white border border-[#99E2DF] flex items-center justify-between gap-3">
+                        <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F172A]">
+                          <Loader2
+                            className="h-3.5 w-3.5 text-[#0891B2] animate-spin"
+                            strokeWidth={2}
+                          />
+                          <span>{uploadingLabel}</span>
+                        </span>
+                        <div className="w-28 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                          <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-[#0ABAB5] to-[#0284C7] animate-upload-shimmer" />
+                        </div>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                       {activeMedia.map((item, idx) => (
                         <div
@@ -1106,8 +1215,8 @@ export function ComposerView({
                           }
                           className={`group relative rounded-xl border bg-white overflow-hidden cursor-pointer transition-all ${
                             activeSlideIndex === idx
-                              ? 'border-[#D94E00] ring-1 ring-[#D94E00]'
-                              : 'border-black/[0.08]'
+                              ? 'border-[#0ABAB5] ring-1 ring-[#0ABAB5]'
+                              : 'border-[#D5E2EC]'
                           }`}
                         >
                           <div className="h-24 bg-[#0E0F12] flex items-center justify-center overflow-hidden">
@@ -1116,14 +1225,14 @@ export function ComposerView({
                               <img
                                 src={item.previewUrl}
                                 alt={item.altText || item.filename}
-                                className="h-full w-full object-cover"
+                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                               />
                             ) : item.mediaType === 'video' ? (
-                              <Film className="h-6 w-6 text-orange-400" strokeWidth={1.5} />
+                              <Film className="h-6 w-6 text-[#0ABAB5]" strokeWidth={1.5} />
                             ) : item.mediaType === 'document' ? (
-                              <FileText className="h-6 w-6 text-orange-400" strokeWidth={1.5} />
+                              <FileText className="h-6 w-6 text-[#0ABAB5]" strokeWidth={1.5} />
                             ) : (
-                              <ImageIcon className="h-6 w-6 text-orange-400" strokeWidth={1.5} />
+                              <ImageIcon className="h-6 w-6 text-[#0ABAB5]" strokeWidth={1.5} />
                             )}
                           </div>
 
@@ -1143,7 +1252,7 @@ export function ComposerView({
                             <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                           </button>
 
-                          <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[11px] text-gray-600">
+                          <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[11px] text-[#52637A]">
                             <span className="truncate font-medium">{item.filename}</span>
                             {activeMedia.length > 1 && (
                               <div className="flex items-center gap-0.5 shrink-0">
@@ -1155,7 +1264,7 @@ export function ComposerView({
                                     moveSlide(activeScope, idx, -1);
                                   }}
                                   aria-label="Move slide left"
-                                  className="p-0.5 rounded hover:bg-gray-100 disabled:opacity-30 cursor-pointer"
+                                  className="p-0.5 rounded hover:bg-[#E8F1F6] disabled:opacity-30 cursor-pointer"
                                 >
                                   <ArrowLeft className="h-3 w-3" strokeWidth={1.5} />
                                 </button>
@@ -1167,7 +1276,7 @@ export function ComposerView({
                                     moveSlide(activeScope, idx, 1);
                                   }}
                                   aria-label="Move slide right"
-                                  className="p-0.5 rounded hover:bg-gray-100 disabled:opacity-30 cursor-pointer"
+                                  className="p-0.5 rounded hover:bg-[#E8F1F6] disabled:opacity-30 cursor-pointer"
                                 >
                                   <ArrowRight className="h-3 w-3" strokeWidth={1.5} />
                                 </button>
@@ -1182,35 +1291,38 @@ export function ComposerView({
                           type="button"
                           disabled={uploadingMedia}
                           onClick={() => fileInputRef.current?.click()}
-                          className="min-h-[122px] rounded-xl border border-dashed border-black/[0.14] bg-white hover:border-[#D94E00] hover:bg-[#FFF3EC] flex flex-col items-center justify-center gap-1.5 p-2 text-center cursor-pointer transition-colors disabled:opacity-60"
+                          className="min-h-[122px] rounded-xl border border-dashed border-[#C4D5E2] bg-white hover:border-[#0ABAB5] hover:bg-[#E6F7F7] flex flex-col items-center justify-center gap-1.5 p-2 text-center cursor-pointer transition-colors disabled:opacity-60"
                         >
-                          <Plus className="h-5 w-5 text-[#D94E00]" strokeWidth={1.5} />
-                          <span className="text-xs font-semibold text-[#14161F]">
+                          {uploadingMedia ? (
+                            <Loader2
+                              className="h-5 w-5 text-[#0891B2] animate-spin"
+                              strokeWidth={1.75}
+                            />
+                          ) : (
+                            <Plus className="h-5 w-5 text-[#0891B2]" strokeWidth={1.5} />
+                          )}
+                          <span className="text-xs font-semibold text-[#0F172A]">
                             {uploadingMedia
-                              ? locale === 'nl'
-                                ? 'Uploaden...'
-                                : 'Uploading...'
+                              ? uploadingLabel
                               : locale === 'nl'
-                              ? 'Slide toevoegen'
+                              ? 'Slide'
                               : 'Add slide'}
                           </span>
-                          <span className="text-[11px] text-gray-500 tabular-nums">
-                            {activeMedia.length} / {MAX_CAROUSEL_SLIDES}
+                          <span className="text-[11px] text-[#52637A] tabular-nums">
+                            {activeMedia.length}/{MAX_CAROUSEL_SLIDES}
                           </span>
                         </button>
                       )}
                     </div>
 
-                    {/* Per-Slide / Per-Photo Alt Text (automatically hidden for video/PDF) */}
+                    {/* Per-Slide / Per-Photo Alt Text */}
                     {currentSlide && currentSlide.mediaType === 'image' && (
-                      <div className="pt-2 border-t border-black/[0.06]">
+                      <div className="pt-2 border-t border-[#D5E2EC]">
                         <label
                           htmlFor={`slide-alt-${activeScope}`}
-                          className="block text-xs font-semibold text-gray-600 mb-1"
+                          className="block text-xs font-semibold text-[#52637A] mb-1"
                         >
-                          {locale === 'nl'
-                            ? `Alt-tekst voor foto ${activeSlideIndex + 1} (${currentSlide.filename})`
-                            : `Alt text for photo ${activeSlideIndex + 1} (${currentSlide.filename})`}
+                          {t.igAlt} · #{activeSlideIndex + 1}
                         </label>
                         <input
                           id={`slide-alt-${activeScope}`}
@@ -1221,10 +1333,10 @@ export function ComposerView({
                           }
                           placeholder={
                             locale === 'nl'
-                              ? 'Optioneel: beschrijf wat er op deze foto te zien is...'
-                              : 'Optional: describe what is visible in this photo...'
+                              ? 'Optionele fotobeschrijving...'
+                              : 'Optional photo description...'
                           }
-                          className="w-full min-h-[38px] px-3 rounded-xl border border-black/[0.08] bg-white text-xs"
+                          className="w-full min-h-[38px] px-3 rounded-xl border border-[#D5E2EC] bg-white text-xs text-[#0F172A]"
                         />
                       </div>
                     )}
@@ -1232,14 +1344,14 @@ export function ComposerView({
                 )}
               </div>
 
-              {/* Document Title (shown when PDF is attached in Shared or LinkedIn Document mode) */}
+              {/* Document Title (shown when PDF is attached) */}
               {showDocumentTitle && (
                 <div>
                   <label
                     htmlFor={`doc-title-${activeScope}`}
-                    className="block text-xs font-semibold text-gray-600 mb-1.5"
+                    className="block text-xs font-semibold text-[#52637A] mb-1.5"
                   >
-                    {locale === 'nl' ? 'Documenttitel op LinkedIn' : 'LinkedIn Document Title'}
+                    {locale === 'nl' ? 'Documenttitel' : 'Document Title'}
                   </label>
                   <input
                     id={`doc-title-${activeScope}`}
@@ -1253,30 +1365,31 @@ export function ComposerView({
                         updateOverride(activeScope, (cur) => ({ ...cur, documentTitle: val }));
                       }
                     }}
-                    placeholder="Bv. Still RX20-16 Technische Fiche"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-black/[0.1] bg-white text-sm"
+                    placeholder="Still RX20-16"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D5E2EC] bg-white text-sm text-[#0F172A]"
                   />
                 </div>
               )}
 
-              {/* Caption & Extra Fields (hidden on Instagram Story) */}
+              {/* Caption & Extra Fields */}
               {!isStory ? (
                 <>
                   <div>
-                    <label
-                      htmlFor={`caption-${activeScope}`}
-                      className="block text-xs font-semibold text-gray-600 mb-1.5"
-                    >
-                      {isSharedScope
-                        ? locale === 'nl'
-                          ? 'Algemene beschrijving (voor alle geselecteerde kanalen)'
-                          : 'Shared description (used across selected channels)'
-                        : activeScope === 'instagram' && activePlatformState?.postType === 'carousel'
-                        ? locale === 'nl'
-                          ? 'Carrousel beschrijving (gedeeld voor alle slides)'
-                          : 'Carousel caption (shared across slides)'
-                        : t.captionLabel}
-                    </label>
+                    <div className="flex items-center justify-between mb-2">
+                      <label
+                        htmlFor={`caption-${activeScope}`}
+                        className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F172A]"
+                      >
+                        <span className="h-6 w-6 rounded-lg bg-[#E8F1F6] text-[#52637A] inline-flex items-center justify-center">
+                          <AlignLeft className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        </span>
+                        <span>{t.captionLabel}</span>
+                      </label>
+                      <span className="text-[11px] text-[#52637A] tabular-nums">
+                        {(isSharedScope ? shared.caption : activePlatformState!.caption).length}
+                        {!isSharedScope ? ` / ${CHAR_LIMITS[activeScope]}` : ''}
+                      </span>
+                    </div>
                     <textarea
                       id={`caption-${activeScope}`}
                       rows={5}
@@ -1289,25 +1402,30 @@ export function ComposerView({
                           updateOverride(activeScope, (cur) => ({ ...cur, caption: val }));
                         }
                       }}
-                      className="w-full p-3.5 rounded-xl border border-black/[0.1] bg-white text-sm text-[#14161F] leading-relaxed"
+                      className="w-full p-3.5 rounded-xl border border-[#D5E2EC] bg-white/95 text-sm text-[#0F172A] leading-relaxed"
                     />
-                    <div className="text-right text-xs text-gray-400 mt-1 tabular-nums">
-                      {(isSharedScope ? shared.caption : activePlatformState!.caption).length}
-                      {!isSharedScope ? ` / ${CHAR_LIMITS[activeScope]}` : ''}
-                    </div>
                   </div>
 
                   {!isSharedScope && activePlatformState && (
                     <div>
                       <label
                         htmlFor={`extra-${activeScope}`}
-                        className="block text-xs font-semibold text-gray-600 mb-1.5"
+                        className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F172A] mb-2"
                       >
-                        {activeScope === 'instagram'
-                          ? t.igTags
-                          : activeScope === 'linkedin'
-                          ? t.liExtra
-                          : t.fbExtra}
+                        <span className="h-6 w-6 rounded-lg bg-[#E8F1F6] text-[#52637A] inline-flex items-center justify-center">
+                          {activeScope === 'instagram' ? (
+                            <Hash className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          ) : (
+                            <Link2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          )}
+                        </span>
+                        <span>
+                          {activeScope === 'instagram'
+                            ? t.igTags
+                            : activeScope === 'linkedin'
+                            ? t.liExtra
+                            : t.fbExtra}
+                        </span>
                       </label>
                       <input
                         id={`extra-${activeScope}`}
@@ -1316,16 +1434,16 @@ export function ComposerView({
                         onChange={(e) =>
                           updateOverride(activeScope, (cur) => ({ ...cur, extra: e.target.value }))
                         }
-                        className="w-full min-h-[42px] px-3.5 rounded-xl border border-black/[0.1] bg-white text-sm"
+                        className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D5E2EC] bg-white text-sm text-[#0F172A]"
                       />
                     </div>
                   )}
                 </>
               ) : (
-                <div className="p-3.5 rounded-xl bg-[#F3F2EE] border border-black/[0.06] text-xs text-gray-600">
+                <div className="p-3.5 rounded-xl bg-[#E8F1F6] border border-[#D5E2EC] text-xs text-[#52637A]">
                   {locale === 'nl'
-                    ? 'Instagram Stories gebruiken enkel foto of video (geen feed-tekst of hashtags).'
-                    : 'Instagram Stories publish media only (no feed caption or hashtags needed).'}
+                    ? 'Stories gebruiken enkel foto of video.'
+                    : 'Stories publish media only.'}
                 </div>
               )}
 
@@ -1337,50 +1455,75 @@ export function ComposerView({
             </div>
           </div>
 
-          {/* 3. Schedule & Submit Bar */}
+          {/* 3. Schedule & Submit Bar (Defaults to Publish Now -> Toggle Shifts to Schedule) */}
           <div className="card-calm rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex bg-[#F3F2EE] border border-black/[0.06] rounded-xl p-1">
-                <button
-                  type="button"
-                  onClick={() => setPubMode('schedule')}
-                  className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
-                    pubMode === 'schedule'
-                      ? 'bg-white text-[#14161F] shadow-xs'
-                      : 'text-gray-500 hover:text-[#14161F]'
+              {/* Sliding Publish Now <-> Schedule Pill Toggle */}
+              <div className="relative grid grid-cols-2 bg-[#E8F1F6] border border-[#D5E2EC] rounded-xl p-1 min-w-[238px]">
+                <div
+                  aria-hidden="true"
+                  className={`absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-white border border-[#D5E2EC]/80 shadow-xs transition-transform duration-250 ease-[cubic-bezier(0.34,1.28,0.64,1)] ${
+                    pubMode === 'schedule' ? 'translate-x-full' : 'translate-x-0'
                   }`}
-                >
-                  {t.modeSchedule}
-                </button>
+                />
                 <button
                   type="button"
                   onClick={() => setPubMode('now')}
-                  className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
-                    pubMode === 'now'
-                      ? 'bg-white text-[#14161F] shadow-xs'
-                      : 'text-gray-500 hover:text-[#14161F]'
+                  className={`relative z-10 min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    pubMode === 'now' ? 'text-[#0F172A]' : 'text-[#52637A] hover:text-[#0F172A]'
                   }`}
                 >
-                  {t.modeNow}
+                  <span
+                    className={`h-5 w-5 rounded-full inline-flex items-center justify-center transition-colors ${
+                      pubMode === 'now'
+                        ? 'bg-[#0F172A] text-white'
+                        : 'bg-slate-900/[0.06] text-[#52637A]'
+                    }`}
+                  >
+                    <Send className="h-2.5 w-2.5" strokeWidth={2} />
+                  </span>
+                  <span>{t.modeNow}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPubMode('schedule')}
+                  className={`relative z-10 min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    pubMode === 'schedule'
+                      ? 'text-[#0F172A]'
+                      : 'text-[#52637A] hover:text-[#0F172A]'
+                  }`}
+                >
+                  <span
+                    className={`h-5 w-5 rounded-full inline-flex items-center justify-center transition-colors ${
+                      pubMode === 'schedule'
+                        ? 'bg-[#0F172A] text-white'
+                        : 'bg-slate-900/[0.06] text-[#52637A]'
+                    }`}
+                  >
+                    <CalendarClock className="h-3 w-3" strokeWidth={1.8} />
+                  </span>
+                  <span>{t.modeSchedule}</span>
                 </button>
               </div>
 
               {pubMode === 'schedule' && (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="date"
+                <div className="animate-panel-pop flex items-center gap-2">
+                  <GlassDatePicker
                     value={schedDate}
-                    onChange={(e) => setSchedDate(e.target.value)}
-                    aria-label="Date"
-                    className="min-h-[40px] px-3 rounded-xl border border-black/[0.1] bg-white text-sm tabular-nums"
+                    onChange={setSchedDate}
+                    locale={locale}
+                    ariaLabel="Date"
                   />
-                  <input
-                    type="time"
-                    value={schedTime}
-                    onChange={(e) => setSchedTime(e.target.value)}
-                    aria-label="Time"
-                    className="min-h-[40px] px-3 rounded-xl border border-black/[0.1] bg-white text-sm tabular-nums"
-                  />
+                  <div className="min-h-[40px] px-2.5 rounded-xl border border-[#D5E2EC] bg-white hover:border-[#0ABAB5]/60 inline-flex items-center gap-1.5 transition-colors">
+                    <Clock className="h-3.5 w-3.5 text-[#0891B2] shrink-0" strokeWidth={1.6} />
+                    <input
+                      type="time"
+                      value={schedTime}
+                      onChange={(e) => setSchedTime(e.target.value)}
+                      aria-label="Time"
+                      className="bg-transparent text-sm text-[#0F172A] font-medium tabular-nums outline-none"
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -1390,7 +1533,7 @@ export function ComposerView({
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleSubmit('draft')}
-                className="min-h-[44px] px-4 rounded-xl border border-black/[0.1] bg-white hover:bg-[#F3F2EE] text-sm font-semibold text-[#14161F] cursor-pointer transition-colors"
+                className="min-h-[44px] px-4 rounded-xl border border-[#D5E2EC] bg-white hover:bg-[#E8F1F6] text-sm font-semibold text-[#0F172A] cursor-pointer transition-all active:scale-[0.98]"
               >
                 {t.saveDraft}
               </button>
@@ -1398,9 +1541,16 @@ export function ComposerView({
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleSubmit(pubMode)}
-                className="min-h-[44px] px-5 rounded-xl bg-[#D94E00] hover:bg-[#BF4300] text-white text-sm font-semibold shadow-xs cursor-pointer disabled:opacity-60 transition-colors"
+                className="group min-h-[44px] pl-5 pr-3 rounded-xl bg-[#D94E00] hover:bg-[#BF4300] hover:shadow-[0_6px_18px_-6px_rgba(217,78,0,0.5)] text-white text-sm font-semibold shadow-xs inline-flex items-center gap-2.5 cursor-pointer disabled:opacity-60 transition-all active:scale-[0.98]"
               >
-                {pubMode === 'now' ? t.submitNow : t.submitSchedule}
+                <span>{pubMode === 'now' ? t.submitNow : t.submitSchedule}</span>
+                <span className="h-6 w-6 rounded-full bg-white/20 inline-flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
+                  {pubMode === 'now' ? (
+                    <Send className="h-3 w-3" strokeWidth={2} />
+                  ) : (
+                    <CalendarClock className="h-3.5 w-3.5" strokeWidth={1.85} />
+                  )}
+                </span>
               </button>
             </div>
           </div>
@@ -1409,10 +1559,10 @@ export function ComposerView({
         {/* Right Column: Sticky Live Preview (no platform icons in header) */}
         <aside className="lg:sticky lg:top-20 card-calm rounded-2xl p-5">
           <div className="flex items-center justify-between gap-2 mb-3.5">
-            <h2 className="text-sm font-semibold text-[#14161F]">
+            <h2 className="text-sm font-semibold text-[#0F172A]">
               {locale === 'nl' ? 'Voorbeeld' : 'Preview'}
             </h2>
-            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#F3F2EE] border border-black/[0.06] text-gray-600">
+            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#E8F1F6] border border-[#D5E2EC] text-[#52637A]">
               {previewPlatform.charAt(0).toUpperCase() + previewPlatform.slice(1)} ·{' '}
               {previewTypeLabel}
               {previewState.media.length > 1 ? ` · ${previewState.media.length} slides` : ''}
@@ -1420,7 +1570,7 @@ export function ComposerView({
           </div>
 
           {isSharedScope && enabledList.length > 1 && (
-            <div className="inline-flex w-full bg-[#F3F2EE] p-1 rounded-xl border border-black/[0.06] mb-3.5 gap-1">
+            <div className="inline-flex w-full bg-[#E8F1F6] p-1 rounded-xl border border-[#D5E2EC] mb-3.5 gap-1">
               {enabledList.map((p) => (
                 <button
                   key={p}
@@ -1428,8 +1578,8 @@ export function ComposerView({
                   onClick={() => setPreviewPlatInShared(p)}
                   className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
                     previewPlatform === p
-                      ? 'bg-white text-[#14161F] shadow-xs'
-                      : 'text-gray-500 hover:text-[#14161F]'
+                      ? 'bg-white text-[#0F172A] shadow-xs'
+                      : 'text-[#52637A] hover:text-[#0F172A]'
                   }`}
                 >
                   {p.charAt(0).toUpperCase() + p.slice(1)}
@@ -1438,8 +1588,11 @@ export function ComposerView({
             </div>
           )}
 
-          <div className="border border-black/[0.07] rounded-xl overflow-hidden bg-white">
-            <div className="p-3.5 flex items-center gap-2.5 border-b border-black/[0.06]">
+          <div
+            key={previewPlatform}
+            className="animate-view-enter border border-[#D5E2EC] rounded-xl overflow-hidden bg-white/95"
+          >
+            <div className="p-3.5 flex items-center gap-2.5 border-b border-[#D5E2EC]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/brand/goossens-icon.jpg"
@@ -1447,8 +1600,8 @@ export function ComposerView({
                 className="h-9 w-9 rounded-full object-cover ring-1 ring-black/10"
               />
               <div>
-                <div className="text-sm font-bold text-[#14161F]">Goossens Heftrucks BV</div>
-                <div className="text-xs text-gray-500">{t.previewSub}</div>
+                <div className="text-sm font-bold text-[#0F172A]">Goossens Heftrucks BV</div>
+                <div className="text-xs text-[#52637A]">{t.previewSub}</div>
               </div>
             </div>
 
@@ -1538,7 +1691,7 @@ export function ComposerView({
 
             {!(previewPlatform === 'instagram' && previewState.postType === 'story') && (
               <>
-                <div className="p-3.5 text-sm text-[#14161F] whitespace-pre-wrap break-words">
+                <div className="p-3.5 text-sm text-[#111318] whitespace-pre-wrap break-words">
                   {previewState.caption || (
                     <span className="text-gray-400">{t.previewEmpty}</span>
                   )}

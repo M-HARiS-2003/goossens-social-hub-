@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { COPY, type Locale, type LocalScheduledPost } from '@/lib/i18n';
+import { GlassDatePicker } from './GlassDatePicker';
 import { PlatformIcon } from './PlatformIcon';
 
 interface PlanningViewProps {
@@ -28,8 +29,17 @@ interface PlanningViewProps {
   onEditDraft: (post: LocalScheduledPost) => void;
 }
 
+const MONTHS_LONG_NL = [
+  'januari', 'februari', 'maart', 'april', 'mei', 'juni',
+  'juli', 'augustus', 'september', 'oktober', 'november', 'december',
+];
+const MONTHS_LONG_EN = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
 function formatCountdown(targetIso: string | null, nowMs: number, locale: Locale): string {
-  if (!targetIso) return '—';
+  if (!targetIso || nowMs === 0) return '—';
   const diff = Date.parse(targetIso) - nowMs;
   if (Number.isNaN(diff)) return '—';
   if (diff <= 0) return locale === 'nl' ? 'Klaar om te verzenden' : 'Due now';
@@ -101,6 +111,7 @@ function StudioPostCard({
   onReschedulePost,
   onEditDraft,
   compact = false,
+  animDelayMs,
 }: {
   post: LocalScheduledPost;
   locale: Locale;
@@ -111,6 +122,7 @@ function StudioPostCard({
   onReschedulePost: (id: string, scheduledAtIso: string) => Promise<void>;
   onEditDraft: (post: LocalScheduledPost) => void;
   compact?: boolean;
+  animDelayMs?: number;
 }) {
   const cover = getCoverPreview(post);
   const errorEntries = Object.entries(post.errorLog || {});
@@ -131,8 +143,8 @@ function StudioPostCard({
   const statusMeta = (() => {
     if (post.status === 'published') {
       return {
-        dot: 'bg-emerald-500',
-        pill: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        dot: 'bg-[#0ABAB5]',
+        pill: 'bg-[#E6F7F7] text-[#0F766E] border-[#99E2DF]',
         label: locale === 'nl' ? 'Gepubliceerd' : 'Published',
       };
     }
@@ -145,14 +157,14 @@ function StudioPostCard({
     }
     if (post.status === 'scheduled') {
       return {
-        dot: 'bg-[#D94E00]',
-        pill: 'bg-[#FFF3EC] text-[#B54100] border-orange-200',
+        dot: 'bg-[#0284C7]',
+        pill: 'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
         label: locale === 'nl' ? 'Ingepland' : 'Scheduled',
       };
     }
     return {
-      dot: 'bg-gray-400',
-      pill: 'bg-gray-100 text-gray-700 border-gray-200',
+      dot: 'bg-slate-400',
+      pill: 'bg-slate-100 text-slate-700 border-slate-200',
       label: locale === 'nl' ? 'Concept' : 'Draft',
     };
   })();
@@ -169,7 +181,12 @@ function StudioPostCard({
   }
 
   return (
-    <div className="card-calm rounded-2xl p-4 flex flex-col justify-between gap-3 hover:-translate-y-0.5 transition-all duration-200">
+    <div
+      style={animDelayMs !== undefined ? { animationDelay: `${animDelayMs}ms` } : undefined}
+      className={`group card-calm rounded-2xl p-4 flex flex-col justify-between gap-3 hover:-translate-y-1 transition-all duration-200 ${
+        animDelayMs !== undefined ? 'animate-card-reveal' : ''
+      }`}
+    >
       {/* Top Row: Platform Logos + Status Pill */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -194,13 +211,17 @@ function StudioPostCard({
 
       {/* Square Cover Frame */}
       <div
-        className={`relative w-full rounded-xl overflow-hidden bg-[#0E0F12] border border-black/[0.06] ${
+        className={`relative w-full rounded-xl overflow-hidden bg-[#0E0F12] border border-[#D5E2EC] ${
           compact ? 'aspect-[4/3]' : 'aspect-square'
         }`}
       >
         {cover.kind === 'image' && cover.url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={cover.url} alt={post.title} className="h-full w-full object-cover" />
+          <img
+            src={cover.url}
+            alt={post.title}
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
         ) : cover.kind === 'video' && cover.url ? (
           <video
             src={cover.url}
@@ -211,13 +232,13 @@ function StudioPostCard({
           />
         ) : cover.kind === 'document' ? (
           <div className="h-full w-full flex flex-col items-center justify-center text-white p-4 text-center">
-            <FileText className="h-8 w-8 text-[#D94E00] mb-1.5" strokeWidth={1.5} />
+            <FileText className="h-8 w-8 text-[#0ABAB5] mb-1.5" strokeWidth={1.5} />
             <span className="text-xs font-medium text-gray-200 truncate max-w-full">
               {post.mediaLabel}
             </span>
           </div>
         ) : (
-          <div className="h-full w-full bg-[#F3F2EE] text-[#14161F] p-4 flex items-center justify-center text-center text-xs font-medium">
+          <div className="h-full w-full bg-[#E8F1F6] text-[#0F172A] p-4 flex items-center justify-center text-center text-xs font-medium">
             <span className="line-clamp-4">
               {post.platforms[0]?.caption || post.title}
             </span>
@@ -256,7 +277,7 @@ function StudioPostCard({
       </div>
 
       {/* Title */}
-      <div className="text-sm font-bold text-[#14161F] leading-snug line-clamp-2 min-h-[38px]">
+      <div className="text-sm font-bold text-[#111318] leading-snug line-clamp-2 min-h-[38px]">
         {post.title}
       </div>
 
@@ -273,26 +294,26 @@ function StudioPostCard({
 
       {/* Inline Edit Schedule Editor */}
       {editingTime && (
-        <div className="p-2.5 rounded-xl bg-[#F3F2EE] border border-black/[0.06] space-y-2">
+        <div className="animate-panel-pop p-2.5 rounded-xl bg-[#E8F1F6]/85 border border-[#D5E2EC] space-y-2">
           <div className="grid grid-cols-2 gap-1.5">
-            <input
-              type="date"
+            <GlassDatePicker
               value={editDate}
-              onChange={(e) => setEditDate(e.target.value)}
-              className="min-h-[34px] px-2 rounded-lg border border-black/[0.1] bg-white text-xs tabular-nums"
+              onChange={setEditDate}
+              locale={locale}
+              compact
             />
             <input
               type="time"
               value={editClock}
               onChange={(e) => setEditClock(e.target.value)}
-              className="min-h-[34px] px-2 rounded-lg border border-black/[0.1] bg-white text-xs tabular-nums"
+              className="min-h-[34px] px-2 rounded-xl border border-[#D5E2EC] bg-white text-xs text-[#0F172A] tabular-nums"
             />
           </div>
           <div className="flex justify-end gap-1.5">
             <button
               type="button"
               onClick={() => setEditingTime(false)}
-              className="px-2.5 py-1 rounded-lg text-xs font-semibold text-gray-600 hover:bg-black/[0.05] cursor-pointer"
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold text-[#52637A] hover:bg-black/[0.05] cursor-pointer"
             >
               {locale === 'nl' ? 'Annuleer' : 'Cancel'}
             </button>
@@ -300,7 +321,7 @@ function StudioPostCard({
               type="button"
               disabled={savingTime}
               onClick={() => void saveNewSchedule()}
-              className="px-3 py-1 rounded-lg bg-[#D94E00] text-white text-xs font-semibold hover:bg-[#BF4300] cursor-pointer disabled:opacity-60"
+              className="px-3 py-1 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-[#1E293B] cursor-pointer disabled:opacity-60"
             >
               {savingTime ? '...' : locale === 'nl' ? 'Opslaan' : 'Save'}
             </button>
@@ -309,7 +330,7 @@ function StudioPostCard({
       )}
 
       {/* Bottom Footer Row */}
-      <div className="pt-2.5 border-t border-black/[0.05] flex items-center justify-between gap-2 text-xs text-gray-500">
+      <div className="pt-2.5 border-t border-black/[0.05] flex items-center justify-between gap-2 text-xs text-[#52637A]">
         <span className="inline-flex items-center gap-1.5 tabular-nums truncate">
           <Clock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
           <span>{getLocalTimeDisplay(post.scheduledAt, locale)}</span>
@@ -320,9 +341,9 @@ function StudioPostCard({
             <button
               type="button"
               onClick={() => setEditingTime((v) => !v)}
-              className="px-2.5 py-1 rounded-lg border border-black/[0.08] bg-[#F7F6F3] hover:bg-[#F3F2EE] text-[#14161F] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="px-2.5 py-1 rounded-lg border border-[#D5E2EC] bg-[#E8F1F6] hover:bg-[#E6F7F7] hover:border-[#99E2DF] text-[#0F172A] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
-              <CalendarIcon className="h-3.5 w-3.5 text-[#D94E00]" strokeWidth={1.5} />
+              <CalendarIcon className="h-3.5 w-3.5 text-[#0891B2]" strokeWidth={1.5} />
               <span>{locale === 'nl' ? 'Tijd' : 'Schedule'}</span>
             </button>
           )}
@@ -361,7 +382,7 @@ function StudioPostCard({
             <button
               type="button"
               onClick={() => onEditDraft(post)}
-              className="px-2.5 py-1 rounded-lg border border-black/[0.1] bg-white text-[#14161F] font-semibold hover:bg-[#F3F2EE] cursor-pointer transition-colors"
+              className="px-2.5 py-1 rounded-lg border border-[#D5E2EC] bg-white text-[#0F172A] font-semibold hover:bg-[#E8F1F6] cursor-pointer transition-colors"
             >
               {locale === 'nl' ? 'Bewerk' : 'Edit'}
             </button>
@@ -396,9 +417,12 @@ export function PlanningView({
 }: PlanningViewProps) {
   const t = COPY[locale].planning;
 
-  // Shared 1-second timer for live countdowns
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  // Shared 1-second timer for live countdowns (hydrated safely on client)
+  const [nowMs, setNowMs] = useState(0);
+  const [todayKey, setTodayKey] = useState<string | null>(null);
   useEffect(() => {
+    setNowMs(Date.now());
+    setTodayKey(getLocalDateKey(new Date().toISOString()));
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
@@ -460,15 +484,14 @@ export function PlanningView({
     return cells;
   }, [calMonth]);
 
-  const todayKey = getLocalDateKey(new Date().toISOString());
   const weekdays =
     locale === 'nl'
       ? ['Zo', 'Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za']
       : ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-  const monthTitle = calMonth.toLocaleString(locale === 'nl' ? 'nl-BE' : 'en-US', {
-    month: 'long',
-    year: 'numeric',
-  });
+  const monthTitle =
+    locale === 'nl'
+      ? `${MONTHS_LONG_NL[calMonth.getMonth()]} ${calMonth.getFullYear()}`
+      : `${MONTHS_LONG_EN[calMonth.getMonth()]} ${calMonth.getFullYear()}`;
 
   const overlayPosts = activeDateKey ? postsByDate[activeDateKey] || [] : [];
   const safeOverlayIdx = Math.min(overlayPostIdx, Math.max(0, overlayPosts.length - 1));
@@ -478,12 +501,12 @@ export function PlanningView({
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#14161F]">{t.title}</h1>
-          <p className="text-sm text-gray-500 mt-1">{t.subtitle}</p>
+          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">{t.title}</h1>
+          <p className="text-sm text-[#52637A] mt-1">{t.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {mode === 'list' && (
-            <div className="inline-flex bg-[#F3F2EE] border border-black/[0.06] rounded-xl p-1">
+            <div className="inline-flex bg-[#E8F1F6] border border-[#D5E2EC] rounded-xl p-1">
               {(
                 [
                   { id: 'all', label: locale === 'nl' ? 'Alle' : 'All' },
@@ -497,8 +520,8 @@ export function PlanningView({
                   onClick={() => onStatusFilterChange(f.id)}
                   className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
                     statusFilter === f.id
-                      ? 'bg-white text-[#14161F] shadow-xs'
-                      : 'text-gray-500 hover:text-[#14161F]'
+                      ? 'bg-white text-[#0F172A] shadow-xs'
+                      : 'text-[#52637A] hover:text-[#0F172A]'
                   }`}
                 >
                   {f.label}
@@ -507,14 +530,14 @@ export function PlanningView({
             </div>
           )}
 
-          <div className="inline-flex bg-[#F3F2EE] border border-black/[0.06] rounded-xl p-1">
+          <div className="inline-flex bg-[#E8F1F6] border border-[#D5E2EC] rounded-xl p-1">
             <button
               type="button"
               onClick={() => onModeChange('list')}
               className={`min-h-[34px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
                 mode === 'list'
-                  ? 'bg-white text-[#14161F] shadow-xs'
-                  : 'text-gray-500 hover:text-[#14161F]'
+                  ? 'bg-white text-[#0F172A] shadow-xs'
+                  : 'text-[#52637A] hover:text-[#0F172A]'
               }`}
             >
               {t.list}
@@ -524,8 +547,8 @@ export function PlanningView({
               onClick={() => onModeChange('calendar')}
               className={`min-h-[34px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
                 mode === 'calendar'
-                  ? 'bg-white text-[#14161F] shadow-xs'
-                  : 'text-gray-500 hover:text-[#14161F]'
+                  ? 'bg-white text-[#0F172A] shadow-xs'
+                  : 'text-[#52637A] hover:text-[#0F172A]'
               }`}
             >
               {t.calendar}
@@ -546,7 +569,7 @@ export function PlanningView({
               : 'No posts matching this filter.'}
           </div>
         ) : (
-          <div className="space-y-8">
+          <div key="list" className="animate-view-enter space-y-8">
             {groups.map((g) =>
               g.items.length === 0 ? null : (
                 <div key={g.title}>
@@ -556,7 +579,7 @@ export function PlanningView({
                     </h2>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                    {g.items.map((post) => (
+                    {g.items.map((post, idx) => (
                       <StudioPostCard
                         key={post.id}
                         post={post}
@@ -567,6 +590,7 @@ export function PlanningView({
                         onDispatchPost={onDispatchPost}
                         onReschedulePost={onReschedulePost}
                         onEditDraft={onEditDraft}
+                        animDelayMs={Math.min(idx * 40, 240)}
                       />
                     ))}
                   </div>
@@ -577,18 +601,18 @@ export function PlanningView({
         )
       ) : (
         /* Full-Size Clean Month Calendar with Hover / Click Squared Card Overlay */
-        <div className="relative card-calm rounded-2xl p-6">
+        <div key="calendar" className="animate-view-enter relative card-calm-static rounded-2xl p-6">
           {/* Calendar Header */}
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-            <h2 className="text-xl font-bold text-[#14161F] capitalize">{monthTitle}</h2>
+            <h2 className="text-xl font-bold text-[#0F172A] capitalize">{monthTitle}</h2>
             <div className="flex items-center gap-4">
-              <div className="hidden sm:flex items-center gap-4 text-xs text-gray-500">
+              <div className="hidden sm:flex items-center gap-4 text-xs text-[#52637A]">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#D94E00]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#0284C7]" />
                   {locale === 'nl' ? 'Ingepland' : 'Scheduled'}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#069991]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#0F766E]" />
                   {locale === 'nl' ? 'Gepubliceerd' : 'Published'}
                 </span>
               </div>
@@ -601,7 +625,7 @@ export function PlanningView({
                     )
                   }
                   aria-label="Previous month"
-                  className="h-9 w-9 rounded-xl border border-black/[0.08] bg-white flex items-center justify-center hover:bg-[#F3F2EE] cursor-pointer transition-colors"
+                  className="h-9 w-9 rounded-xl border border-[#D5E2EC] bg-white flex items-center justify-center hover:bg-[#E8F1F6] cursor-pointer transition-colors"
                 >
                   <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
                 </button>
@@ -613,7 +637,7 @@ export function PlanningView({
                     )
                   }
                   aria-label="Next month"
-                  className="h-9 w-9 rounded-xl border border-black/[0.08] bg-white flex items-center justify-center hover:bg-[#F3F2EE] cursor-pointer transition-colors"
+                  className="h-9 w-9 rounded-xl border border-[#D5E2EC] bg-white flex items-center justify-center hover:bg-[#E8F1F6] cursor-pointer transition-colors"
                 >
                   <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
                 </button>
@@ -624,7 +648,7 @@ export function PlanningView({
           {/* Weekday Row */}
           <div className="grid grid-cols-7 gap-2 mb-2 text-center">
             {weekdays.map((w) => (
-              <div key={w} className="text-xs font-semibold text-gray-400 py-1">
+              <div key={w} className="text-xs font-semibold text-[#52637A] py-1">
                 {w}
               </div>
             ))}
@@ -669,19 +693,19 @@ export function PlanningView({
                   className={`relative min-h-[84px] sm:min-h-[96px] rounded-xl border p-2.5 flex flex-col justify-between transition-all ${
                     isHighlighted
                       ? hasScheduled
-                        ? 'bg-[#FFF3EC] border-[#D94E00]/40 hover:border-[#D94E00] cursor-pointer'
-                        : 'bg-[#ECFDFB] border-[#069991]/35 hover:border-[#069991] cursor-pointer'
-                      : 'bg-[#F7F6F3]/70 border-black/[0.04]'
-                  } ${isSelected ? 'ring-2 ring-[#D94E00]' : ''}`}
+                        ? 'bg-[#E0F2FE]/85 border-[#38BDF8]/45 hover:border-[#0284C7] cursor-pointer'
+                        : 'bg-[#E6F7F7]/85 border-[#0ABAB5]/45 hover:border-[#0F766E] cursor-pointer'
+                      : 'bg-white/60 border-[#D5E2EC]/75 hover:bg-white/90'
+                  } ${isSelected ? 'ring-2 ring-[#0ABAB5]' : ''}`}
                 >
                   <div className="flex items-center justify-between">
                     <span
                       className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums ${
                         isToday
-                          ? 'bg-[#069991] text-white'
+                          ? 'bg-[#0F172A] text-white'
                           : isHighlighted
-                          ? 'text-[#14161F]'
-                          : 'text-gray-500'
+                          ? 'text-[#0F172A]'
+                          : 'text-[#52637A]'
                       }`}
                     >
                       {cell.day}
@@ -690,8 +714,8 @@ export function PlanningView({
                       <span
                         className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${
                           hasScheduled
-                            ? 'bg-[#D94E00] text-white'
-                            : 'bg-[#069991] text-white'
+                            ? 'bg-[#0284C7] text-white'
+                            : 'bg-[#0F766E] text-white'
                         }`}
                       >
                         {dayPosts.length}
@@ -706,7 +730,7 @@ export function PlanningView({
                           <PlatformIcon key={plat} platform={plat} size={14} />
                         ))}
                       </div>
-                      <span className="hidden md:inline text-[10px] font-semibold text-gray-600 tabular-nums truncate">
+                      <span className="hidden md:inline text-[10px] font-semibold text-[#52637A] tabular-nums truncate">
                         {new Date(dayPosts[0].scheduledAt!).toLocaleTimeString(
                           locale === 'nl' ? 'nl-BE' : 'en-US',
                           { hour: '2-digit', minute: '2-digit' }
@@ -723,9 +747,9 @@ export function PlanningView({
           {activeOverlayPost && activeDateKey && (
             <div
               onMouseLeave={() => setActiveDateKey(null)}
-              className="mt-4 lg:mt-0 lg:absolute lg:right-6 lg:bottom-6 z-30 w-full max-w-[320px] shadow-2xl rounded-2xl border border-black/[0.08] bg-white/95 backdrop-blur-md p-2.5"
+              className="animate-panel-pop mt-4 lg:mt-0 lg:absolute lg:right-6 lg:bottom-6 z-30 w-full max-w-[320px] shadow-[0_22px_48px_-16px_rgba(15,37,64,0.22)] rounded-2xl border border-[#D5E2EC] bg-white/92 backdrop-blur-xl p-2.5"
             >
-              <div className="flex items-center justify-between px-1.5 pb-2 text-xs font-semibold text-gray-500">
+              <div className="flex items-center justify-between px-1.5 pb-2 text-xs font-semibold text-[#52637A]">
                 <span className="tabular-nums">{activeDateKey}</span>
                 <div className="flex items-center gap-1.5">
                   {overlayPosts.length > 1 && (
@@ -734,7 +758,7 @@ export function PlanningView({
                         type="button"
                         onClick={() => setOverlayPostIdx((i) => Math.max(0, i - 1))}
                         disabled={safeOverlayIdx === 0}
-                        className="p-1 rounded-lg border border-black/[0.08] disabled:opacity-40 cursor-pointer"
+                        className="p-1 rounded-lg border border-[#D5E2EC] disabled:opacity-40 cursor-pointer"
                       >
                         <ChevronLeft className="h-3 w-3" strokeWidth={1.5} />
                       </button>
@@ -747,7 +771,7 @@ export function PlanningView({
                           setOverlayPostIdx((i) => Math.min(overlayPosts.length - 1, i + 1))
                         }
                         disabled={safeOverlayIdx === overlayPosts.length - 1}
-                        className="p-1 rounded-lg border border-black/[0.08] disabled:opacity-40 cursor-pointer"
+                        className="p-1 rounded-lg border border-[#D5E2EC] disabled:opacity-40 cursor-pointer"
                       >
                         <ChevronRight className="h-3 w-3" strokeWidth={1.5} />
                       </button>
@@ -756,7 +780,7 @@ export function PlanningView({
                   <button
                     type="button"
                     onClick={() => setActiveDateKey(null)}
-                    className="px-2 py-0.5 rounded-lg bg-[#F3F2EE] hover:bg-black/[0.08] text-gray-700 cursor-pointer"
+                    className="px-2 py-0.5 rounded-lg bg-[#E8F1F6] hover:bg-black/[0.08] text-[#0F172A] cursor-pointer"
                   >
                     ×
                   </button>

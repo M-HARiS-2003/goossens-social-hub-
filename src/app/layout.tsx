@@ -23,8 +23,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="nl-BE">
-      <body className={plusJakarta.className}>{children}</body>
+    <html lang="nl-BE" suppressHydrationWarning>
+      <body className={plusJakarta.className} suppressHydrationWarning>
+        {children}
+      </body>
     </html>
   );
 }

@@ -1,23 +1,56 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { FileText, Film, Image as ImageIcon, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FileText, Film, Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react';
 import { COPY, type Locale, type LocalMediaItem } from '@/lib/i18n';
 
 interface MediaViewProps {
   locale: Locale;
   items: LocalMediaItem[];
+  uploading?: boolean;
   onUploadFiles: (files: FileList) => void;
   onUseItem: (item: LocalMediaItem) => void;
   onDeleteItem: (id: string) => void;
 }
 
-export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteItem }: MediaViewProps) {
+type FolderFilter = 'all' | 'image' | 'video' | 'document';
+
+export function MediaView({
+  locale,
+  items,
+  uploading = false,
+  onUploadFiles,
+  onUseItem,
+  onDeleteItem,
+}: MediaViewProps) {
   const t = COPY[locale].media;
   const [search, setSearch] = useState('');
+  const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');
+  const [isDragging, setIsDragging] = useState(false);
+  const [justDropped, setJustDropped] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    if (!justDropped) return;
+    const id = setTimeout(() => setJustDropped(false), 450);
+    return () => clearTimeout(id);
+  }, [justDropped]);
+
+  const images = useMemo(
+    () => items.filter((item) => item.mediaType === 'image'),
+    [items]
+  );
+  const videos = useMemo(
+    () => items.filter((item) => item.mediaType === 'video'),
+    [items]
+  );
+  const documents = useMemo(
+    () => items.filter((item) => item.mediaType === 'document'),
+    [items]
+  );
+
   const filtered = items.filter((item) => {
+    if (folderFilter !== 'all' && item.mediaType !== folderFilter) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -26,12 +59,44 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
     );
   });
 
+  const uploadingLabel = locale === 'nl' ? 'Uploaden...' : 'Uploading...';
+
+  const folders: Array<{
+    key: 'image' | 'video' | 'document';
+    label: string;
+    count: number;
+    backTone: string;
+    sheets: Array<{ url?: string; label?: string }>;
+  }> = [
+    {
+      key: 'image',
+      label: locale === 'nl' ? 'Foto’s' : 'Photos',
+      count: images.length,
+      backTone: 'from-[#DFF1FC] to-[#C8E6FA]',
+      sheets: [0, 1, 2].map((i) => ({ url: images[i]?.previewUrl })),
+    },
+    {
+      key: 'video',
+      label: locale === 'nl' ? 'Video’s' : 'Videos',
+      count: videos.length,
+      backTone: 'from-[#1E293B] to-[#0F172A]',
+      sheets: [0, 1, 2].map((i) => ({ label: videos[i]?.filename })),
+    },
+    {
+      key: 'document',
+      label: locale === 'nl' ? 'Documenten' : 'PDFs',
+      count: documents.length,
+      backTone: 'from-[#DCF7F5] to-[#BFECE9]',
+      sheets: [0, 1, 2].map((i) => ({ label: documents[i]?.filename })),
+    },
+  ];
+
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#14161F]">{t.title}</h1>
-          <p className="text-sm text-gray-500 mt-1">{t.subtitle}</p>
+          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">{t.title}</h1>
+          <p className="text-sm text-[#52637A] mt-0.5">{t.subtitle}</p>
         </div>
         <div>
           <input
@@ -40,38 +105,224 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
             multiple
             accept="image/*,video/mp4,video/quicktime,application/pdf"
             className="hidden"
-            onChange={(e) => e.target.files && onUploadFiles(e.target.files)}
+            onChange={(e) => {
+              if (e.target.files) onUploadFiles(e.target.files);
+              e.target.value = '';
+            }}
           />
           <button
             type="button"
+            disabled={uploading}
             onClick={() => inputRef.current?.click()}
-            className="min-h-[40px] px-4 rounded-xl bg-[#D94E00] hover:bg-[#BF4300] text-white text-sm font-semibold shadow-xs cursor-pointer transition-colors"
+            className="min-h-[40px] px-4 rounded-xl bg-[#D94E00] hover:bg-[#BF4300] hover:shadow-[0_6px_18px_-6px_rgba(217,78,0,0.45)] text-white text-sm font-semibold shadow-xs inline-flex items-center gap-2 cursor-pointer disabled:opacity-70 transition-all active:scale-[0.98]"
           >
-            {t.uploadBtn}
+            {uploading ? (
+              <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
+            ) : (
+              <Upload className="h-4 w-4" strokeWidth={1.75} />
+            )}
+            <span>{uploading ? uploadingLabel : t.uploadBtn}</span>
           </button>
         </div>
       </div>
 
-      <div className="mb-5">
+      {/* Lightweight Pure-CSS Glass Folder Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        {folders.map((folder) => {
+          const isActive = folderFilter === folder.key;
+          return (
+            <button
+              key={folder.key}
+              type="button"
+              data-active={isActive ? 'true' : undefined}
+              onClick={() =>
+                setFolderFilter((cur) => (cur === folder.key ? 'all' : folder.key))
+              }
+              className="glass-folder group relative h-[126px] w-full text-left cursor-pointer focus-visible:outline-none"
+            >
+              {/* Back Pocket */}
+              <span
+                className={`block absolute inset-x-0 top-3 bottom-0 rounded-2xl bg-gradient-to-br ${folder.backTone} border border-[#D5E2EC] overflow-visible`}
+              >
+                {/* Peeking File Sheets */}
+                <span className="absolute inset-x-3 top-1 h-16 flex items-end justify-center gap-1.5 pointer-events-none">
+                  {folder.sheets.map((sheet, idx) => (
+                    <span
+                      key={idx}
+                      className={`glass-folder-sheet glass-folder-sheet-${idx} w-1/3 h-14 rounded-lg border shadow-xs overflow-hidden flex items-center justify-center ${
+                        folder.key === 'video'
+                          ? 'bg-[#0F172A] border-white/15 text-[#0ABAB5]'
+                          : 'bg-white border-[#D5E2EC] text-[#52637A]'
+                      }`}
+                    >
+                      {folder.key === 'image' && sheet.url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={sheet.url}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                      ) : folder.key === 'video' ? (
+                        <Film className="h-4 w-4 opacity-85" strokeWidth={1.5} />
+                      ) : folder.key === 'document' ? (
+                        <span className="block w-full p-2 space-y-1">
+                          <span className="block h-1 w-4/5 rounded-full bg-[#0ABAB5]/45" />
+                          <span className="block h-1 w-3/5 rounded-full bg-[#D5E2EC]" />
+                          <span className="block h-1 w-2/3 rounded-full bg-[#D5E2EC]" />
+                        </span>
+                      ) : (
+                        <ImageIcon className="h-4 w-4 opacity-40" strokeWidth={1.5} />
+                      )}
+                    </span>
+                  ))}
+                </span>
+              </span>
+
+              {/* Frosted Front Hinged Panel */}
+              <span
+                className={`glass-folder-front absolute inset-x-0 bottom-0 h-[78px] rounded-2xl px-4 py-3 flex items-end justify-between border shadow-[0_8px_22px_-12px_rgba(15,37,64,0.18)] ${
+                  isActive
+                    ? 'bg-[#E6F7F7]/85 border-[#0ABAB5]/65 ring-1 ring-[#0ABAB5]/30'
+                    : 'bg-white/75 border-[#D5E2EC] group-hover:border-[#0ABAB5]/55'
+                }`}
+              >
+                <span className="block">
+                  <span className="block text-sm font-bold text-[#0F172A]">{folder.label}</span>
+                  <span className="block text-[11px] font-medium text-[#52637A] tabular-nums">
+                    {folder.count}{' '}
+                    {folder.count === 1
+                      ? locale === 'nl'
+                        ? 'bestand'
+                        : 'item'
+                      : locale === 'nl'
+                      ? 'bestanden'
+                      : 'items'}
+                  </span>
+                </span>
+                <span
+                  className={`h-7 w-7 rounded-lg inline-flex items-center justify-center transition-colors ${
+                    isActive
+                      ? 'bg-[#0F172A] text-white'
+                      : 'bg-[#E8F1F6] text-[#0F172A] group-hover:bg-[#E6F7F7] group-hover:text-[#0891B2]'
+                  }`}
+                >
+                  {folder.key === 'image' ? (
+                    <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  ) : folder.key === 'video' ? (
+                    <Film className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  )}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Compact CSS File-Drop Physics Upload Bar */}
+      <button
+        type="button"
+        disabled={uploading}
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDragging(false);
+          setJustDropped(true);
+          if (e.dataTransfer.files?.length) onUploadFiles(e.dataTransfer.files);
+        }}
+        className={`group w-full mb-5 rounded-2xl border border-dashed px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] disabled:opacity-70 ${
+          justDropped ? 'animate-drop-bounce' : ''
+        } ${
+          isDragging
+            ? 'scale-[1.008] border-[#0ABAB5] bg-[#E6F7F7]/90 shadow-[0_12px_28px_-14px_rgba(10,186,181,0.35)]'
+            : 'border-[#C4D5E2] bg-white/75 backdrop-blur-md hover:bg-white hover:border-[#0ABAB5]/60'
+        }`}
+      >
+        <span className="flex items-center gap-3">
+          <span className="relative h-9 w-12 flex items-center justify-center shrink-0">
+            <span
+              aria-hidden="true"
+              className={`absolute h-7 w-6 rounded-md bg-white border border-[#D5E2EC] transition-transform duration-300 ${
+                isDragging
+                  ? '-translate-x-2.5 -rotate-12'
+                  : '-translate-x-1 -rotate-6 group-hover:-translate-x-2 group-hover:-rotate-12'
+              }`}
+            />
+            <span
+              className={`relative z-10 h-8 w-8 rounded-xl border flex items-center justify-center transition-all duration-300 ${
+                isDragging
+                  ? 'bg-[#0ABAB5] border-[#0ABAB5] text-white scale-110'
+                  : 'bg-[#E6F7F7] border-[#99E2DF] text-[#0891B2]'
+              }`}
+            >
+              {uploading ? (
+                <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
+              ) : (
+                <Upload className="h-4 w-4" strokeWidth={1.6} />
+              )}
+            </span>
+          </span>
+          <span className="block">
+            <span className="block text-xs font-semibold text-[#0F172A]">
+              {uploading
+                ? uploadingLabel
+                : isDragging
+                ? locale === 'nl'
+                  ? 'Laat los om te uploaden'
+                  : 'Drop files to upload'
+                : locale === 'nl'
+                ? 'Sleep media hierheen of klik om toe te voegen'
+                : 'Drag media here or click to upload'}
+            </span>
+            <span className="block text-[11px] text-[#52637A]">
+              JPG · PNG · MP4 · MOV · PDF
+            </span>
+          </span>
+        </span>
+
+        {uploading && (
+          <span className="block w-36 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+            <span className="block h-full w-2/5 rounded-full bg-gradient-to-r from-[#0ABAB5] to-[#0284C7] animate-upload-shimmer" />
+          </span>
+        )}
+      </button>
+
+      <div className="mb-5 flex flex-wrap items-center gap-2.5">
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t.searchPlaceholder}
-          className="w-full max-w-md min-h-[42px] px-3.5 rounded-xl border border-black/[0.08] bg-white text-sm"
+          className="w-full max-w-md min-h-[42px] px-3.5 rounded-xl border border-[#D5E2EC] bg-white/90 text-sm text-[#0F172A]"
         />
+        {folderFilter !== 'all' && (
+          <button
+            type="button"
+            onClick={() => setFolderFilter('all')}
+            className="min-h-[38px] px-3 rounded-xl bg-[#E6F7F7] border border-[#99E2DF] text-xs font-semibold text-[#0F766E] hover:bg-[#D5F2F2] cursor-pointer transition-colors"
+          >
+            {locale === 'nl' ? 'Alle media tonen' : 'All media'} ×
+          </button>
+        )}
       </div>
 
       {filtered.length === 0 ? (
-        <div className="card-calm rounded-2xl p-10 text-center text-sm text-gray-500">
+        <div className="card-calm rounded-2xl p-10 text-center text-sm text-[#52637A]">
           {t.empty}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filtered.map((item) => (
+          {filtered.map((item, idx) => (
             <div
               key={item.id}
-              className="card-calm rounded-2xl overflow-hidden flex flex-col justify-between hover:-translate-y-0.5 transition-all duration-200"
+              style={{ animationDelay: `${Math.min(idx * 35, 245)}ms` }}
+              className="group animate-card-reveal card-calm rounded-2xl overflow-hidden flex flex-col justify-between hover:-translate-y-1 transition-all duration-200"
             >
               <div className="h-44 bg-[#0E0F12] text-white flex items-center justify-center overflow-hidden">
                 {item.mediaType === 'image' && item.previewUrl ? (
@@ -79,22 +330,22 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
                   <img
                     src={item.previewUrl}
                     alt={item.filename}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                 ) : item.mediaType === 'video' ? (
-                  <Film className="h-8 w-8 text-[#D94E00]" strokeWidth={1.5} />
+                  <Film className="h-8 w-8 text-[#0ABAB5]" strokeWidth={1.5} />
                 ) : item.mediaType === 'document' ? (
-                  <FileText className="h-8 w-8 text-[#D94E00]" strokeWidth={1.5} />
+                  <FileText className="h-8 w-8 text-[#0ABAB5]" strokeWidth={1.5} />
                 ) : (
-                  <ImageIcon className="h-8 w-8 text-[#D94E00]" strokeWidth={1.5} />
+                  <ImageIcon className="h-8 w-8 text-[#0ABAB5]" strokeWidth={1.5} />
                 )}
               </div>
               <div className="p-4 flex flex-col gap-3">
                 <div>
-                  <div className="text-sm font-semibold text-[#14161F] truncate">
+                  <div className="text-sm font-semibold text-[#0F172A] truncate">
                     {item.filename}
                   </div>
-                  <div className="text-xs text-gray-500 mt-0.5">
+                  <div className="text-xs text-[#52637A] mt-0.5">
                     {item.mimeType} · {item.sizeLabel}
                   </div>
                 </div>
@@ -102,7 +353,7 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
                   <button
                     type="button"
                     onClick={() => onUseItem(item)}
-                    className="min-h-[38px] flex-1 rounded-xl border border-black/[0.08] bg-[#F7F6F3] hover:bg-[#F3F2EE] text-xs font-semibold text-[#14161F] cursor-pointer transition-colors"
+                    className="min-h-[38px] flex-1 rounded-xl border border-[#D5E2EC] bg-[#E8F1F6] hover:bg-[#E6F7F7] hover:border-[#99E2DF] text-xs font-semibold text-[#0F172A] cursor-pointer transition-all active:scale-[0.98]"
                   >
                     {t.useBtn}
                   </button>
@@ -110,7 +361,7 @@ export function MediaView({ locale, items, onUploadFiles, onUseItem, onDeleteIte
                     type="button"
                     onClick={() => onDeleteItem(item.id)}
                     aria-label="Delete"
-                    className="min-h-[38px] px-2.5 rounded-xl border border-black/[0.07] text-gray-400 hover:text-red-600 hover:border-red-200 cursor-pointer transition-colors"
+                    className="min-h-[38px] px-2.5 rounded-xl border border-[#D5E2EC] text-[#52637A] hover:text-red-600 hover:border-red-200 cursor-pointer transition-all active:scale-[0.98]"
                   >
                     <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                   </button>
