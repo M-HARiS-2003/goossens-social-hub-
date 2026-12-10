@@ -3,11 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Film, Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react';
 import { COPY, type Locale, type LocalMediaItem } from '@/lib/i18n';
+import { type ActiveUploadState, FileUploadProgressCard } from './FileUploadProgressCard';
 
 interface MediaViewProps {
   locale: Locale;
   items: LocalMediaItem[];
   uploading?: boolean;
+  activeUpload?: ActiveUploadState | null;
   onUploadFiles: (files: FileList) => void;
   onUseItem: (item: LocalMediaItem) => void;
   onDeleteItem: (id: string) => void;
@@ -19,6 +21,7 @@ export function MediaView({
   locale,
   items,
   uploading = false,
+  activeUpload = null,
   onUploadFiles,
   onUseItem,
   onDeleteItem,
@@ -64,6 +67,7 @@ export function MediaView({
   const folders: Array<{
     key: 'image' | 'video' | 'document';
     label: string;
+    shortLabel?: string;
     count: number;
     backTone: string;
     sheets: Array<{ url?: string; label?: string }>;
@@ -85,6 +89,7 @@ export function MediaView({
     {
       key: 'document',
       label: locale === 'nl' ? 'Documenten' : 'PDFs',
+      shortLabel: locale === 'nl' ? 'PDF’s' : 'PDFs',
       count: documents.length,
       backTone: 'from-[#DCF7F5] to-[#BFECE9]',
       sheets: [0, 1, 2].map((i) => ({ label: documents[i]?.filename })),
@@ -126,8 +131,8 @@ export function MediaView({
         </div>
       </div>
 
-      {/* Lightweight Pure-CSS Glass Folder Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      {/* Lightweight Pure-CSS Glass Folder Cards (Single 3-Col Row on Mobile & Desktop) */}
+      <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-5 sm:mb-6">
         {folders.map((folder) => {
           const isActive = folderFilter === folder.key;
           return (
@@ -138,18 +143,18 @@ export function MediaView({
               onClick={() =>
                 setFolderFilter((cur) => (cur === folder.key ? 'all' : folder.key))
               }
-              className="glass-folder group relative h-[126px] w-full text-left cursor-pointer focus-visible:outline-none"
+              className="glass-folder group relative h-[100px] sm:h-[126px] w-full text-left cursor-pointer focus-visible:outline-none"
             >
               {/* Back Pocket */}
               <span
-                className={`block absolute inset-x-0 top-3 bottom-0 rounded-2xl bg-gradient-to-br ${folder.backTone} border border-[#D5E2EC] overflow-visible`}
+                className={`block absolute inset-x-0 top-2 sm:top-3 bottom-0 rounded-xl sm:rounded-2xl bg-gradient-to-br ${folder.backTone} border border-[#D5E2EC] overflow-visible`}
               >
                 {/* Peeking File Sheets */}
-                <span className="absolute inset-x-3 top-1 h-16 flex items-end justify-center gap-1.5 pointer-events-none">
+                <span className="absolute inset-x-1.5 sm:inset-x-3 top-1 h-11 sm:h-16 flex items-end justify-center gap-1 sm:gap-1.5 pointer-events-none">
                   {folder.sheets.map((sheet, idx) => (
                     <span
                       key={idx}
-                      className={`glass-folder-sheet glass-folder-sheet-${idx} w-1/3 h-14 rounded-lg border shadow-xs overflow-hidden flex items-center justify-center ${
+                      className={`glass-folder-sheet glass-folder-sheet-${idx} w-1/3 h-10 sm:h-14 rounded-md sm:rounded-lg border shadow-xs overflow-hidden flex items-center justify-center ${
                         folder.key === 'video'
                           ? 'bg-[#0F172A] border-white/15 text-[#0ABAB5]'
                           : 'bg-white border-[#D5E2EC] text-[#52637A]'
@@ -163,15 +168,15 @@ export function MediaView({
                           className="h-full w-full object-cover"
                         />
                       ) : folder.key === 'video' ? (
-                        <Film className="h-4 w-4 opacity-85" strokeWidth={1.5} />
+                        <Film className="h-3.5 w-3.5 sm:h-4 sm:w-4 opacity-85" strokeWidth={1.5} />
                       ) : folder.key === 'document' ? (
-                        <span className="block w-full p-2 space-y-1">
-                          <span className="block h-1 w-4/5 rounded-full bg-[#0ABAB5]/45" />
-                          <span className="block h-1 w-3/5 rounded-full bg-[#D5E2EC]" />
-                          <span className="block h-1 w-2/3 rounded-full bg-[#D5E2EC]" />
+                        <span className="block w-full p-1 sm:p-2 space-y-0.5 sm:space-y-1">
+                          <span className="block h-0.5 sm:h-1 w-4/5 rounded-full bg-[#0ABAB5]/45" />
+                          <span className="block h-0.5 sm:h-1 w-3/5 rounded-full bg-[#D5E2EC]" />
+                          <span className="block h-0.5 sm:h-1 w-2/3 rounded-full bg-[#D5E2EC]" />
                         </span>
                       ) : (
-                        <ImageIcon className="h-4 w-4 opacity-40" strokeWidth={1.5} />
+                        <ImageIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4 opacity-40" strokeWidth={1.5} />
                       )}
                     </span>
                   ))}
@@ -180,15 +185,28 @@ export function MediaView({
 
               {/* Frosted Front Hinged Panel */}
               <span
-                className={`glass-folder-front absolute inset-x-0 bottom-0 h-[78px] rounded-2xl px-4 py-3 flex items-end justify-between border shadow-[0_8px_22px_-12px_rgba(15,37,64,0.18)] ${
+                className={`glass-folder-front absolute inset-x-0 bottom-0 h-[62px] sm:h-[78px] rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-3 flex items-end justify-between gap-1 border shadow-[0_8px_22px_-12px_rgba(15,37,64,0.18)] ${
                   isActive
                     ? 'bg-[#E6F7F7]/85 border-[#0ABAB5]/65 ring-1 ring-[#0ABAB5]/30'
                     : 'bg-white/75 border-[#D5E2EC] group-hover:border-[#0ABAB5]/55'
                 }`}
               >
-                <span className="block">
-                  <span className="block text-sm font-bold text-[#0F172A]">{folder.label}</span>
-                  <span className="block text-[11px] font-medium text-[#52637A] tabular-nums">
+                <span className="block min-w-0">
+                  {folder.shortLabel ? (
+                    <>
+                      <span className="sm:hidden block text-xs font-bold text-[#0F172A] truncate">
+                        {folder.shortLabel}
+                      </span>
+                      <span className="hidden sm:block text-sm font-bold text-[#0F172A] truncate">
+                        {folder.label}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="block text-xs sm:text-sm font-bold text-[#0F172A] truncate">
+                      {folder.label}
+                    </span>
+                  )}
+                  <span className="block text-[10px] sm:text-[11px] font-medium text-[#52637A] tabular-nums truncate">
                     {folder.count}{' '}
                     {folder.count === 1
                       ? locale === 'nl'
@@ -200,18 +218,18 @@ export function MediaView({
                   </span>
                 </span>
                 <span
-                  className={`h-7 w-7 rounded-lg inline-flex items-center justify-center transition-colors ${
+                  className={`h-5 w-5 sm:h-7 sm:w-7 rounded-md sm:rounded-lg inline-flex items-center justify-center shrink-0 transition-colors ${
                     isActive
                       ? 'bg-[#0F172A] text-white'
                       : 'bg-[#E8F1F6] text-[#0F172A] group-hover:bg-[#E6F7F7] group-hover:text-[#0891B2]'
                   }`}
                 >
                   {folder.key === 'image' ? (
-                    <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <ImageIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={1.75} />
                   ) : folder.key === 'video' ? (
-                    <Film className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <Film className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={1.75} />
                   ) : (
-                    <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <FileText className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={1.75} />
                   )}
                 </span>
               </span>
@@ -292,6 +310,12 @@ export function MediaView({
           </span>
         )}
       </button>
+
+      {activeUpload && (
+        <div className="mb-5">
+          <FileUploadProgressCard upload={activeUpload} locale={locale} />
+        </div>
+      )}
 
       <div className="mb-5 flex flex-wrap items-center gap-2.5">
         <input

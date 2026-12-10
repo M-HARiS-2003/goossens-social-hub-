@@ -30,6 +30,7 @@ import type {
   Platform,
   PlatformPostType,
 } from '@/lib/publishers/types';
+import { type ActiveUploadState, FileUploadProgressCard } from './FileUploadProgressCard';
 import { GlassDatePicker } from './GlassDatePicker';
 import { GoossensCheckbox } from './GoossensCheckbox';
 import { PlatformIcon } from './PlatformIcon';
@@ -60,10 +61,13 @@ interface ComposerViewProps {
   onClearDraft?: () => void;
   pendingMediaAttachment?: { scope: ComposerScope; item: LocalMediaItem } | null;
   onConsumePendingMedia?: () => void;
-  onUploadSingleFile: (file: File) => Promise<LocalMediaItem | null>;
+  onUploadSingleFile: (
+    file: File,
+    onProgress?: (pct: number) => void
+  ) => Promise<LocalMediaItem | null>;
   onOpenMediaForScope: (scope: ComposerScope) => void;
   onSavePost: (post: LocalScheduledPost, mode: 'draft' | 'schedule' | 'now') => Promise<boolean>;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
 const MAX_CAROUSEL_SLIDES = 10;
@@ -119,11 +123,20 @@ function inferPostTypeFromMedia(plat: Platform, media: PlatformSlide[]): Platfor
   return plat === 'linkedin' ? 'standard' : 'post';
 }
 
-function getAcceptForScope(scope: ComposerScope, postType?: PlatformPostType): string {
+function getAcceptForScope(
+  scope: ComposerScope,
+  postType?: PlatformPostType,
+  linkedinEnabled = true
+): string {
   if (scope === 'shared') {
-    return 'image/*,video/mp4,video/quicktime';
+    return linkedinEnabled
+      ? 'image/*,video/mp4,video/quicktime,application/pdf,.pdf'
+      : 'image/*,video/mp4,video/quicktime';
   }
   if (scope === 'linkedin' && postType === 'document') return 'application/pdf,.pdf';
+  if (scope === 'linkedin' && postType === 'standard') {
+    return 'image/*,video/mp4,video/quicktime,application/pdf,.pdf';
+  }
   if (postType === 'video' || postType === 'reel') return 'video/mp4,video/quicktime';
   if (
     (scope === 'instagram' && (postType === 'post' || postType === 'carousel')) ||
@@ -189,6 +202,7 @@ export function ComposerView({
   const [generatingAi, setGeneratingAi] = useState(false);
   const [aiUsageLabel, setAiUsageLabel] = useState<string | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [activeUpload, setActiveUpload] = useState<ActiveUploadState | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [justDropped, setJustDropped] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -406,21 +420,13 @@ export function ComposerView({
         const isVideo = file.type.startsWith('video/');
         const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
-        if (scope === 'shared' && isPdf) {
-          onToast(
-            locale === 'nl'
-              ? 'PDF-documenten worden enkel op LinkedIn ondersteund. Open het LinkedIn-tabblad voor Document (PDF).'
-              : 'PDF documents are only supported on LinkedIn. Open the LinkedIn tab and select Document (PDF).'
-          );
-          continue;
-        }
-
         if (scope !== 'shared' && targetState) {
           if (scope === 'linkedin' && targetState.postType === 'document' && !isPdf) {
             onToast(
               locale === 'nl'
                 ? 'Kies een .pdf bestand voor LinkedIn Document (PDF).'
-                : 'Select a .pdf file for LinkedIn Document (PDF).'
+                : 'Select a .pdf file for LinkedIn Document (PDF).',
+              'error'
             );
             continue;
           }
@@ -428,7 +434,8 @@ export function ComposerView({
             onToast(
               locale === 'nl'
                 ? 'Kies een MP4- of MOV-video voor dit berichttype.'
-                : 'Select an MP4 or MOV video for this post type.'
+                : 'Select an MP4 or MOV video for this post type.',
+              'error'
             );
             continue;
           }
@@ -441,7 +448,17 @@ export function ComposerView({
             onToast(
               locale === 'nl'
                 ? 'Dit berichttype ondersteunt enkel foto’s (JPG/PNG/WEBP).'
-                : 'This post type only accepts photos (JPG/PNG/WEBP).'
+                : 'This post type only accepts photos (JPG/PNG/WEBP).',
+              'error'
+            );
+            continue;
+          }
+          if ((scope === 'facebook' || scope === 'instagram') && isPdf) {
+            onToast(
+              locale === 'nl'
+                ? 'PDF-documenten worden enkel op LinkedIn ondersteund.'
+                : 'PDF documents are only supported on LinkedIn.',
+              'error'
             );
             continue;
           }
@@ -451,34 +468,84 @@ export function ComposerView({
           onToast(
             locale === 'nl'
               ? `Maximaal ${MAX_CAROUSEL_SLIDES} slides toegestaan.`
-              : `Maximum ${MAX_CAROUSEL_SLIDES} slides allowed.`
+              : `Maximum ${MAX_CAROUSEL_SLIDES} slides allowed.`,
+            'error'
           );
           break;
         }
 
-        const uploaded = await onUploadSingleFile(file);
-        if (!uploaded) continue;
+        const fileKind: ActiveUploadState['fileKind'] = isVideo
+          ? 'video'
+          : isPdf
+          ? 'document'
+          : 'image';
+        const sizeLabel = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+
+        setActiveUpload({
+          filename: file.name,
+          sizeLabel,
+          progress: 6,
+          status: 'uploading',
+          fileKind,
+        });
+
+        const uploaded = await onUploadSingleFile(file, (pct) => {
+          setActiveUpload((prev) => (prev ? { ...prev, progress: pct } : prev));
+        });
+
+        if (!uploaded) {
+          setActiveUpload({
+            filename: file.name,
+            sizeLabel,
+            progress: 100,
+            status: 'error',
+            fileKind,
+          });
+          await new Promise((r) => setTimeout(r, 850));
+          continue;
+        }
+
+        setActiveUpload({
+          filename: file.name,
+          sizeLabel,
+          progress: 100,
+          status: 'done',
+          fileKind,
+        });
+        await new Promise((r) => setTimeout(r, 650));
 
         const slide: PlatformSlide = { ...uploaded, altText: '' };
 
-        if (uploaded.mediaType === 'video' || uploaded.mediaType === 'document') {
+        if (uploaded.mediaType === 'document') {
+          setEnabled((prev) => ({ ...prev, linkedin: true }));
+          updateOverride('linkedin', (cur) => ({
+            ...cur,
+            postType: 'document',
+            media: [slide],
+            documentTitle: cur.documentTitle || uploaded.machineRef,
+          }));
+          setActiveScope('linkedin');
+          setSlideIdxByScope((prev) => ({ ...prev, linkedin: 0 }));
+          onToast(
+            locale === 'nl'
+              ? 'PDF geüpload en ingesteld als LinkedIn Document (PDF).'
+              : 'PDF uploaded and opened in LinkedIn Document (PDF).',
+            'success'
+          );
+          return;
+        }
+
+        if (uploaded.mediaType === 'video') {
           if (scope === 'shared') {
             setShared((prev) => ({
               ...prev,
               media: [slide],
-              documentTitle:
-                uploaded.mediaType === 'document' && !prev.documentTitle
-                  ? uploaded.machineRef
-                  : prev.documentTitle,
             }));
           } else {
             updateOverride(scope, (cur) => ({
               ...cur,
+              postType: scope === 'linkedin' ? 'video' : cur.postType === 'story' ? 'story' : 'reel',
               media: [slide],
-              documentTitle:
-                uploaded.mediaType === 'document' && !cur.documentTitle
-                  ? uploaded.machineRef
-                  : cur.documentTitle,
             }));
           }
           setSlideIdxByScope((prev) => ({ ...prev, [scope]: 0 }));
@@ -511,6 +578,7 @@ export function ComposerView({
       }
     } finally {
       setUploadingMedia(false);
+      setActiveUpload(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   }
@@ -805,7 +873,11 @@ export function ComposerView({
   );
   const currentSlide = activeMedia[activeSlideIndex] || null;
   const allowMultiple = isMultiAllowed(activeScope, activePlatformState?.postType);
-  const acceptAttr = getAcceptForScope(activeScope, activePlatformState?.postType);
+  const acceptAttr = getAcceptForScope(
+    activeScope,
+    activePlatformState?.postType,
+    enabled.linkedin
+  );
   const canAddMoreSlides =
     allowMultiple &&
     activeMedia.length > 0 &&
@@ -848,7 +920,9 @@ export function ComposerView({
 
   const uploadFormatChips = (() => {
     if (isSharedScope) {
-      return ['JPG · PNG', 'MP4 · MOV', locale === 'nl' ? '1 bestand' : '1 file'];
+      return enabled.linkedin
+        ? ['JPG · PNG', 'MP4 · MOV', 'PDF (LinkedIn)']
+        : ['JPG · PNG', 'MP4 · MOV', locale === 'nl' ? '1 bestand' : '1 file'];
     }
     if (activeScope === 'linkedin' && activePlatformState?.postType === 'document') {
       return ['PDF'];
@@ -862,7 +936,7 @@ export function ComposerView({
     ) {
       return ['JPG · PNG', locale === 'nl' ? 'Max 10 slides' : 'Max 10 slides'];
     }
-    return ['JPG · PNG', 'MP4'];
+    return activeScope === 'linkedin' ? ['JPG · PNG', 'MP4', 'PDF'] : ['JPG · PNG', 'MP4'];
   })();
 
   const uploadingLabel = locale === 'nl' ? 'Uploaden...' : 'Uploading...';
@@ -1086,17 +1160,19 @@ export function ComposerView({
                 />
 
                 {activeMedia.length === 0 ? (
-                  uploadingMedia ? (
-                    /* Sculpted Upload Loading Card */
-                    <div className="w-full rounded-2xl border border-[#99E2DF] bg-[#E6F7F7]/75 p-6 flex flex-col items-center justify-center gap-3 text-center">
-                      <div className="w-11 h-11 rounded-2xl bg-white border border-[#99E2DF] shadow-xs flex items-center justify-center">
-                        <Loader2 className="h-5 w-5 text-[#0891B2] animate-spin" strokeWidth={1.75} />
-                      </div>
-                      <div className="text-sm font-semibold text-[#0F172A]">{uploadingLabel}</div>
-                      <div className="w-48 h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                        <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-[#0ABAB5] to-[#0284C7] animate-upload-shimmer" />
-                      </div>
-                    </div>
+                  activeUpload || uploadingMedia ? (
+                    <FileUploadProgressCard
+                      upload={
+                        activeUpload || {
+                          filename: uploadingLabel,
+                          sizeLabel: '...',
+                          progress: 40,
+                          status: 'uploading',
+                          fileKind: 'image',
+                        }
+                      }
+                      locale={locale}
+                    />
                   ) : (
                     /* Lightweight CSS File-Drop Physics Zone */
                     <button
@@ -1190,20 +1266,21 @@ export function ComposerView({
                         : 'border-[#D5E2EC] bg-[#EFF6FA]/75'
                     }`}
                   >
-                    {/* Inline Uploading Banner when adding slides */}
-                    {uploadingMedia && (
-                      <div className="p-2.5 rounded-xl bg-white border border-[#99E2DF] flex items-center justify-between gap-3">
-                        <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F172A]">
-                          <Loader2
-                            className="h-3.5 w-3.5 text-[#0891B2] animate-spin"
-                            strokeWidth={2}
-                          />
-                          <span>{uploadingLabel}</span>
-                        </span>
-                        <div className="w-28 h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                          <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-[#0ABAB5] to-[#0284C7] animate-upload-shimmer" />
-                        </div>
-                      </div>
+                    {/* Inline Upload Progress Card when replacing or adding slides */}
+                    {(activeUpload || uploadingMedia) && (
+                      <FileUploadProgressCard
+                        compact
+                        upload={
+                          activeUpload || {
+                            filename: uploadingLabel,
+                            sizeLabel: '...',
+                            progress: 40,
+                            status: 'uploading',
+                            fileKind: 'image',
+                          }
+                        }
+                        locale={locale}
+                      />
                     )}
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">

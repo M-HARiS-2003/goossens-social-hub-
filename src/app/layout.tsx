@@ -15,6 +15,9 @@ export const metadata: Metadata = {
   icons: {
     icon: '/brand/goossens-icon.jpg',
   },
+  other: {
+    google: 'notranslate',
+  },
 };
 
 export default function RootLayout({
@@ -23,7 +26,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="nl-BE" suppressHydrationWarning>
+    <html lang="nl-BE" translate="no" className="notranslate" suppressHydrationWarning>
       <body className={plusJakarta.className} suppressHydrationWarning>
         {children}
       </body>

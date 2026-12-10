@@ -1,8 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Info,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
+} from 'lucide-react';
 import {
   COPY,
   type Locale,
@@ -14,9 +20,64 @@ import type { BufferChannelInfo, PostAnalyticsItem } from '@/lib/publishers/type
 import { AnalyticsView } from './AnalyticsView';
 import { BufferConnectorDrawer } from './BufferConnectorDrawer';
 import { type ComposerScope, ComposerView } from './ComposerView';
+import { type ActiveUploadState } from './FileUploadProgressCard';
 import { MediaView } from './MediaView';
 import { PlanningView } from './PlanningView';
 import { Sidebar } from './Sidebar';
+
+export type ToastTone = 'success' | 'error' | 'info';
+
+interface ToastNotification {
+  id: number;
+  tone: ToastTone;
+  message: string;
+}
+
+function inferMimeType(file: File): string {
+  if (file.type && file.type.trim().length > 0) return file.type;
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.mp4')) return 'video/mp4';
+  if (lower.endsWith('.mov')) return 'video/quicktime';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  return 'application/octet-stream';
+}
+
+function putFileWithProgress(
+  signedUrl: string,
+  file: File,
+  contentType: string,
+  onProgress?: (pct: number) => void
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', signedUrl);
+    xhr.setRequestHeader('Content-Type', contentType);
+    xhr.setRequestHeader('x-upsert', 'false');
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        const pct = Math.min(92, Math.max(8, Math.round((evt.loaded / evt.total) * 86) + 6));
+        onProgress?.(pct);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(94);
+        resolve();
+      } else {
+        reject(new Error(`Storage upload failed (HTTP ${xhr.status}).`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error while uploading file.'));
+    xhr.onabort = () => reject(new Error('Upload canceled.'));
+    xhr.send(file);
+  });
+}
 
 async function safeJson<T>(res: Response): Promise<T & { _rawError?: string }> {
   const text = await res.text();
@@ -53,6 +114,7 @@ export function SocialHubApp() {
   // Media & Scheduled posts state
   const [mediaItems, setMediaItems] = useState<LocalMediaItem[]>([]);
   const [uploadingMediaLibrary, setUploadingMediaLibrary] = useState(false);
+  const [mediaUploadState, setMediaUploadState] = useState<ActiveUploadState | null>(null);
   const [mediaTargetScope, setMediaTargetScope] = useState<ComposerScope>('shared');
   const [pendingMediaAttachment, setPendingMediaAttachment] = useState<{
     scope: ComposerScope;
@@ -61,10 +123,15 @@ export function SocialHubApp() {
   const [posts, setPosts] = useState<LocalScheduledPost[]>([]);
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState<LocalScheduledPost | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotification | null>(null);
+  const toastSeqRef = useRef(0);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
+  const showToast = useCallback((msg: string, tone?: ToastTone) => {
+    const inferred: ToastTone =
+      tone ||
+      (/fail|error|mislukt|missing|vereist|maximaal|kies/i.test(msg) ? 'error' : 'info');
+    toastSeqRef.current += 1;
+    setToast({ id: toastSeqRef.current, tone: inferred, message: msg });
   }, []);
 
   useEffect(() => {
@@ -141,89 +208,93 @@ export function SocialHubApp() {
   }, [refreshBufferStatus, loadSupabaseData]);
 
   useEffect(() => {
+    document.documentElement.lang = locale === 'nl' ? 'nl-BE' : 'en';
+  }, [locale]);
+
+  useEffect(() => {
     if (activeView === 'analytics' && !analyticsLoaded && !analyticsLoading) {
       void loadAnalytics();
     }
   }, [activeView, analyticsLoaded, analyticsLoading, loadAnalytics]);
 
-  async function uploadSingleFileToSupabase(file: File): Promise<LocalMediaItem | null> {
+  async function uploadSingleFileToSupabase(
+    file: File,
+    onProgress?: (pct: number) => void
+  ): Promise<LocalMediaItem | null> {
     const machineRef = file.name.replace(/\.[^.]+$/, '');
-    const mimeType = file.type || 'application/octet-stream';
+    const mimeType = inferMimeType(file);
 
-    // Direct browser -> Storage signed URL (bypasses 4.5 MB serverless limit)
-    const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
-    const supabaseAnon = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+    // Direct browser -> Storage signed URL (bypasses 4.5 MB serverless limit + streams real XHR progress)
+    try {
+      onProgress?.(6);
+      const presignRes = await fetch('/api/media/presign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: file.name,
+          mimeType,
+          fileSizeBytes: file.size,
+        }),
+      });
 
-    if (supabaseUrl && supabaseAnon) {
-      try {
-        const presignRes = await fetch('/api/media/presign', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            filename: file.name,
-            mimeType,
-            fileSizeBytes: file.size,
-          }),
-        });
+      const presignData = await safeJson<{
+        signedUrl?: string;
+        token?: string;
+        storagePath?: string;
+        publicUrl?: string;
+        error?: string;
+      }>(presignRes);
 
-        const presignData = await safeJson<{
-          token?: string;
-          storagePath?: string;
-          publicUrl?: string;
-          error?: string;
-        }>(presignRes);
+      if (
+        !presignRes.ok ||
+        !presignData.signedUrl ||
+        !presignData.storagePath ||
+        !presignData.publicUrl
+      ) {
+        throw new Error(presignData.error || presignData._rawError || 'Presign failed');
+      }
 
-        if (
-          !presignRes.ok ||
-          !presignData.token ||
-          !presignData.storagePath ||
-          !presignData.publicUrl
-        ) {
-          throw new Error(presignData.error || presignData._rawError || 'Presign failed');
-        }
+      onProgress?.(12);
+      await putFileWithProgress(presignData.signedUrl, file, mimeType, onProgress);
 
-        const client = createClient(supabaseUrl, supabaseAnon, {
-          auth: { persistSession: false, autoRefreshToken: false },
-        });
-        const { error: uploadError } = await client.storage
-          .from('social-media')
-          .uploadToSignedUrl(presignData.storagePath, presignData.token, file, {
-            contentType: mimeType,
-          });
+      onProgress?.(96);
+      const regRes = await fetch('/api/media', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: file.name,
+          storagePath: presignData.storagePath,
+          publicUrl: presignData.publicUrl,
+          mimeType,
+          fileSizeBytes: file.size,
+          machineRef,
+        }),
+      });
+      const regData = await safeJson<{
+        item?: LocalMediaItem;
+        error?: string;
+      }>(regRes);
 
-        if (uploadError) {
-          throw new Error(uploadError.message);
-        }
+      if (!regRes.ok || !regData.item) {
+        throw new Error(regData.error || regData._rawError || 'Upload failed');
+      }
 
-        const regRes = await fetch('/api/media', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            filename: file.name,
-            storagePath: presignData.storagePath,
-            publicUrl: presignData.publicUrl,
-            mimeType,
-            fileSizeBytes: file.size,
-            machineRef,
-          }),
-        });
-        const regData = await safeJson<{
-          item?: LocalMediaItem;
-          error?: string;
-        }>(regRes);
-
-        if (!regRes.ok || !regData.item) {
-          throw new Error(regData.error || regData._rawError || 'Upload failed');
-        }
-
-        setMediaItems((prev) => [regData.item!, ...prev]);
-        showToast(locale === 'nl' ? 'Bestand geüpload.' : 'Uploaded.');
-        return regData.item;
-      } catch (err) {
-        if (file.size >= 4 * 1024 * 1024) {
-          showToast(err instanceof Error ? err.message : 'Large file upload failed.');
-          return null;
-        }
+      onProgress?.(100);
+      setMediaItems((prev) => [regData.item!, ...prev]);
+      showToast(
+        locale === 'nl'
+          ? `"${file.name}" geüpload.`
+          : `"${file.name}" uploaded.`,
+        'success'
+      );
+      return regData.item;
+    } catch (err) {
+      if (file.size >= 4 * 1024 * 1024) {
+        showToast(
+          err instanceof Error ? err.message : 'Large file upload failed.',
+          'error'
+        );
+        return null;
       }
     }
 
@@ -233,6 +304,7 @@ export function SocialHubApp() {
     form.append('machineRef', machineRef);
 
     try {
+      onProgress?.(45);
       const res = await fetch('/api/media', { method: 'POST', body: form });
       const data = await safeJson<{
         configured?: boolean;
@@ -244,37 +316,86 @@ export function SocialHubApp() {
         showToast(
           data.error ||
             data._rawError ||
-            (locale === 'nl' ? 'Upload mislukt.' : 'Upload failed.')
+            (locale === 'nl' ? 'Upload mislukt.' : 'Upload failed.'),
+          'error'
         );
         return null;
       }
 
+      onProgress?.(100);
       setMediaItems((prev) => [data.item!, ...prev]);
-      showToast(locale === 'nl' ? 'Bestand geüpload.' : 'Uploaded.');
+      showToast(
+        locale === 'nl'
+          ? `"${file.name}" geüpload.`
+          : `"${file.name}" uploaded.`,
+        'success'
+      );
       return data.item;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Upload failed');
+      showToast(err instanceof Error ? err.message : 'Upload failed', 'error');
       return null;
     }
   }
 
   async function handleUploadMediaFiles(files: FileList) {
     setUploadingMediaLibrary(true);
+    let uploadedCount = 0;
     try {
-      let uploadedCount = 0;
       for (const file of Array.from(files)) {
-        const item = await uploadSingleFileToSupabase(file);
-        if (item) uploadedCount += 1;
+        const mime = inferMimeType(file);
+        const fileKind: ActiveUploadState['fileKind'] = mime.startsWith('video/')
+          ? 'video'
+          : mime === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+          ? 'document'
+          : 'image';
+        const sizeLabel = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+
+        setMediaUploadState({
+          filename: file.name,
+          sizeLabel,
+          progress: 6,
+          status: 'uploading',
+          fileKind,
+        });
+
+        const item = await uploadSingleFileToSupabase(file, (pct) => {
+          setMediaUploadState((prev) =>
+            prev ? { ...prev, progress: pct } : prev
+          );
+        });
+
+        if (item) {
+          uploadedCount += 1;
+          setMediaUploadState({
+            filename: file.name,
+            sizeLabel,
+            progress: 100,
+            status: 'done',
+            fileKind,
+          });
+          await new Promise((r) => setTimeout(r, 650));
+        } else {
+          setMediaUploadState({
+            filename: file.name,
+            sizeLabel,
+            progress: 100,
+            status: 'error',
+            fileKind,
+          });
+          await new Promise((r) => setTimeout(r, 850));
+        }
       }
       if (uploadedCount > 1) {
         showToast(
           locale === 'nl'
             ? `${uploadedCount} bestanden geüpload.`
-            : `${uploadedCount} files uploaded.`
+            : `${uploadedCount} files uploaded.`,
+          'success'
         );
       }
     } finally {
       setUploadingMediaLibrary(false);
+      setMediaUploadState(null);
     }
   }
 
@@ -324,7 +445,7 @@ export function SocialHubApp() {
       }>(res);
 
       if (!res.ok || !data.post) {
-        showToast(data.error || data._rawError || 'Failed to save post.');
+        showToast(data.error || data._rawError || 'Failed to save post.', 'error');
         return false;
       }
 
@@ -334,11 +455,12 @@ export function SocialHubApp() {
       if (mode === 'now') {
         const failed = (data.results || []).filter((r) => !r.success);
         if (failed.length === 0) {
-          showToast(locale === 'nl' ? 'Gepubliceerd!' : 'Published!');
+          showToast(locale === 'nl' ? 'Bericht gepubliceerd!' : 'Post published!', 'success');
           if (analyticsLoaded) void loadAnalytics();
         } else {
           showToast(
-            `${failed.map((f) => `${f.platform}: ${f.errorMessage}`).join(' | ')}`
+            `${failed.map((f) => `${f.platform}: ${f.errorMessage}`).join(' | ')}`,
+            'error'
           );
         }
       } else {
@@ -348,13 +470,14 @@ export function SocialHubApp() {
               ? 'Concept opgeslagen.'
               : 'Draft saved.'
             : locale === 'nl'
-            ? 'Bericht ingepland.'
-            : 'Post scheduled.'
+            ? 'Bericht ingepland!'
+            : 'Post scheduled!',
+          'success'
         );
       }
       return true;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Request failed');
+      showToast(err instanceof Error ? err.message : 'Request failed', 'error');
       return false;
     }
   }
@@ -373,7 +496,7 @@ export function SocialHubApp() {
         error?: string;
       }>(res);
       if (!res.ok || !data.post) {
-        showToast(data.error || data._rawError || 'Dispatch failed.');
+        showToast(data.error || data._rawError || 'Dispatch failed.', 'error');
         return;
       }
 
@@ -381,12 +504,12 @@ export function SocialHubApp() {
       if (analyticsLoaded) void loadAnalytics();
       const failed = (data.results || []).filter((r) => !r.success);
       if (failed.length === 0) {
-        showToast(locale === 'nl' ? 'Verzonden!' : 'Sent!');
+        showToast(locale === 'nl' ? 'Bericht verzonden!' : 'Post sent!', 'success');
       } else {
-        showToast(failed.map((f) => `${f.platform}: ${f.errorMessage}`).join(' | '));
+        showToast(failed.map((f) => `${f.platform}: ${f.errorMessage}`).join(' | '), 'error');
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Dispatch error');
+      showToast(err instanceof Error ? err.message : 'Dispatch error', 'error');
     } finally {
       setDispatchingId(null);
     }
@@ -401,13 +524,13 @@ export function SocialHubApp() {
       });
       const data = await safeJson<{ post?: { id: string }; error?: string }>(res);
       if (!res.ok || !data.post) {
-        showToast(data.error || data._rawError || 'Failed to update schedule.');
+        showToast(data.error || data._rawError || 'Failed to update schedule.', 'error');
         return;
       }
       await loadSupabaseData();
-      showToast(locale === 'nl' ? 'Planningstijd bijgewerkt.' : 'Schedule time updated.');
+      showToast(locale === 'nl' ? 'Planningstijd bijgewerkt.' : 'Schedule time updated.', 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Reschedule failed');
+      showToast(err instanceof Error ? err.message : 'Reschedule failed', 'error');
     }
   }
 
@@ -498,7 +621,7 @@ export function SocialHubApp() {
           />
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="inline-flex rounded-lg bg-[#15171E] p-0.5 border border-[#262A36]">
+            <div translate="no" className="inline-flex rounded-lg bg-[#15171E] p-0.5 border border-[#262A36]">
               <button
                 type="button"
                 onClick={() => setLocale('nl')}
@@ -545,7 +668,7 @@ export function SocialHubApp() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="inline-flex rounded-lg bg-[#E8F1F6]/90 p-0.5 border border-[#D5E2EC]">
+            <div translate="no" className="inline-flex rounded-lg bg-[#E8F1F6]/90 p-0.5 border border-[#D5E2EC]">
               <button
                 type="button"
                 onClick={() => setLocale('nl')}
@@ -615,6 +738,7 @@ export function SocialHubApp() {
                 locale={locale}
                 items={mediaItems}
                 uploading={uploadingMediaLibrary}
+                activeUpload={mediaUploadState}
                 onUploadFiles={(files) => void handleUploadMediaFiles(files)}
                 onDeleteItem={(id) => void handleDeleteMedia(id)}
                 onUseItem={(item) => {
@@ -654,12 +778,58 @@ export function SocialHubApp() {
 
       {toast && (
         <div
+          key={toast.id}
           role="status"
           aria-live="polite"
-          className="animate-panel-pop fixed right-5 bottom-20 md:bottom-6 z-50 bg-[#14161F]/95 backdrop-blur-md text-white px-4 py-3 rounded-xl border border-white/10 shadow-xl text-sm font-medium max-w-sm flex items-center gap-2.5"
+          className={`animate-panel-pop fixed top-[66px] left-3 right-3 md:top-[68px] md:left-auto md:right-6 md:w-[390px] z-[60] rounded-2xl bg-white/95 backdrop-blur-xl border shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] overflow-hidden ${
+            toast.tone === 'error'
+              ? 'border-red-200'
+              : toast.tone === 'success'
+              ? 'border-[#99E2DF]'
+              : 'border-[#D5E2EC]'
+          }`}
         >
-          <span className="h-2 w-2 rounded-full bg-[#D94E00] shrink-0" />
-          <span>{toast}</span>
+          <div className="p-3.5 flex items-start gap-3">
+            <span
+              className={`h-8 w-8 rounded-xl border flex items-center justify-center shrink-0 ${
+                toast.tone === 'error'
+                  ? 'bg-red-50 border-red-200 text-red-600'
+                  : toast.tone === 'success'
+                  ? 'bg-[#E6F7F7] border-[#99E2DF] text-[#0F766E]'
+                  : 'bg-[#EFF6FA] border-[#D5E2EC] text-[#0891B2]'
+              }`}
+            >
+              {toast.tone === 'error' ? (
+                <AlertCircle className="h-4 w-4" strokeWidth={1.85} />
+              ) : toast.tone === 'success' ? (
+                <CheckCircle2 className="h-4 w-4 animate-check-pop" strokeWidth={1.85} />
+              ) : (
+                <Info className="h-4 w-4" strokeWidth={1.85} />
+              )}
+            </span>
+            <p className="flex-1 text-xs sm:text-sm font-semibold text-[#0F172A] leading-snug pt-1 break-words">
+              {toast.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Close notification"
+              className="p-1 rounded-lg text-[#52637A] hover:bg-[#E8F1F6] hover:text-[#0F172A] cursor-pointer transition-colors shrink-0"
+            >
+              <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+          </div>
+          <div className="h-1 w-full bg-[#E8F1F6]">
+            <div
+              className={`h-full animate-toast-drain ${
+                toast.tone === 'error'
+                  ? 'bg-red-500'
+                  : toast.tone === 'success'
+                  ? 'bg-[#0ABAB5]'
+                  : 'bg-[#0891B2]'
+              }`}
+            />
+          </div>
         </div>
       )}
     </div>

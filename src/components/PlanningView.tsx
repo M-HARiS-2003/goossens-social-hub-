@@ -333,7 +333,7 @@ function StudioPostCard({
       <div className="pt-2.5 border-t border-black/[0.05] flex items-center justify-between gap-2 text-xs text-[#52637A]">
         <span className="inline-flex items-center gap-1.5 tabular-nums truncate">
           <Clock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-          <span>{getLocalTimeDisplay(post.scheduledAt, locale)}</span>
+          <span suppressHydrationWarning>{getLocalTimeDisplay(post.scheduledAt, locale)}</span>
         </span>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -601,64 +601,94 @@ export function PlanningView({
         )
       ) : (
         /* Full-Size Clean Month Calendar with Hover / Click Squared Card Overlay */
-        <div key="calendar" className="animate-view-enter relative card-calm-static rounded-2xl p-6">
+        <div key="calendar" className="animate-view-enter relative card-calm-static rounded-2xl p-3 sm:p-4 lg:p-6">
           {/* Calendar Header */}
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-            <h2 className="text-xl font-bold text-[#0F172A] capitalize">{monthTitle}</h2>
-            <div className="flex items-center gap-4">
-              <div className="hidden sm:flex items-center gap-4 text-xs text-[#52637A]">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#0284C7]" />
-                  {locale === 'nl' ? 'Ingepland' : 'Scheduled'}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#0F766E]" />
-                  {locale === 'nl' ? 'Gepubliceerd' : 'Published'}
-                </span>
+          <div className="flex flex-col gap-2.5 mb-4 sm:mb-5 lg:mb-6">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] capitalize">{monthTitle}</h2>
+              <div className="flex items-center gap-3 shrink-0">
+                <div className="hidden lg:flex items-center gap-3 text-xs text-[#52637A]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#0284C7]" />
+                    {locale === 'nl' ? 'Ingepland' : 'Scheduled'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#0F766E]" />
+                    {locale === 'nl' ? 'Gepubliceerd' : 'Published'}
+                  </span>
+                  <span className="h-3.5 w-px bg-[#D5E2EC]" aria-hidden="true" />
+                  <div className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-full bg-[#F4F8FB] border border-[#DDE7F0] text-[11px] font-medium text-[#475569]">
+                    {[
+                      { label: 'LinkedIn', dot: 'bg-[#0A66C2]' },
+                      { label: 'Facebook', dot: 'bg-[#1877F2]' },
+                      { label: 'Instagram', dot: 'bg-[#DD2A7B]' },
+                    ].map((item) => (
+                      <span key={item.label} className="inline-flex items-center gap-1.5">
+                        <span className={`h-2 w-2 rounded-full ${item.dot}`} />
+                        {item.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCalMonth(
+                        (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+                      )
+                    }
+                    aria-label="Previous month"
+                    className="h-9 w-9 rounded-xl border border-[#D5E2EC] bg-white flex items-center justify-center hover:bg-[#E8F1F6] cursor-pointer transition-colors"
+                  >
+                    <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCalMonth(
+                        (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+                      )
+                    }
+                    aria-label="Next month"
+                    className="h-9 w-9 rounded-xl border border-[#D5E2EC] bg-white flex items-center justify-center hover:bg-[#E8F1F6] cursor-pointer transition-colors"
+                  >
+                    <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCalMonth(
-                      (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
-                    )
-                  }
-                  aria-label="Previous month"
-                  className="h-9 w-9 rounded-xl border border-[#D5E2EC] bg-white flex items-center justify-center hover:bg-[#E8F1F6] cursor-pointer transition-colors"
-                >
-                  <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCalMonth(
-                      (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
-                    )
-                  }
-                  aria-label="Next month"
-                  className="h-9 w-9 rounded-xl border border-[#D5E2EC] bg-white flex items-center justify-center hover:bg-[#E8F1F6] cursor-pointer transition-colors"
-                >
-                  <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
-                </button>
+            </div>
+
+            <div className="flex lg:hidden items-center justify-end">
+              <div className="inline-flex flex-wrap items-center justify-end gap-x-3 gap-y-1 px-2.5 py-1 rounded-full bg-[#F4F8FB] border border-[#DDE7F0] text-[11px] font-medium text-[#475569]">
+                {[
+                  { label: 'LinkedIn', dot: 'bg-[#0A66C2]' },
+                  { label: 'Facebook', dot: 'bg-[#1877F2]' },
+                  { label: 'Instagram', dot: 'bg-[#DD2A7B]' },
+                ].map((item) => (
+                  <span key={item.label} className="inline-flex items-center gap-1.5">
+                    <span className={`h-2 w-2 rounded-full ${item.dot}`} />
+                    {item.label}
+                  </span>
+                ))}
               </div>
             </div>
           </div>
 
           {/* Weekday Row */}
-          <div className="grid grid-cols-7 gap-2 mb-2 text-center">
+          <div className="grid grid-cols-7 gap-1 sm:gap-1.5 lg:gap-2 mb-1.5 lg:mb-2 text-center">
             {weekdays.map((w) => (
-              <div key={w} className="text-xs font-semibold text-[#52637A] py-1">
+              <div key={w} className="text-[11px] lg:text-xs font-semibold text-[#52637A] py-1">
                 {w}
               </div>
             ))}
           </div>
 
           {/* Full-Size Day Cells */}
-          <div className="grid grid-cols-7 gap-2">
+          <div className="grid grid-cols-7 gap-1 sm:gap-1.5 lg:gap-2">
             {calendarCells.map((cell, idx) => {
               if (!cell.day || !cell.dateKey) {
-                return <div key={`empty-${idx}`} className="min-h-[82px]" />;
+                return <div key={`empty-${idx}`} className="min-h-[54px] lg:min-h-[96px]" />;
               }
 
               const dayPosts = postsByDate[cell.dateKey] || [];
@@ -671,11 +701,22 @@ export function PlanningView({
                 new Set(dayPosts.flatMap((p) => p.platforms.map((pl) => pl.platform)))
               );
 
+              const dotColor = (plat: string) =>
+                plat === 'linkedin'
+                  ? 'bg-[#0A66C2]'
+                  : plat === 'facebook'
+                  ? 'bg-[#1877F2]'
+                  : 'bg-[#DD2A7B]';
+
               return (
                 <div
                   key={cell.dateKey}
                   onMouseEnter={() => {
-                    if (dayPosts.length > 0) {
+                    if (
+                      typeof window !== 'undefined' &&
+                      window.innerWidth >= 1024 &&
+                      dayPosts.length > 0
+                    ) {
                       setActiveDateKey(cell.dateKey);
                       setOverlayPostIdx(0);
                     }
@@ -690,7 +731,7 @@ export function PlanningView({
                       setActiveDateKey(null);
                     }
                   }}
-                  className={`relative min-h-[84px] sm:min-h-[96px] rounded-xl border p-2.5 flex flex-col justify-between transition-all ${
+                  className={`relative min-w-0 min-h-[56px] sm:min-h-[64px] lg:min-h-[96px] rounded-xl border p-1.5 lg:p-2.5 overflow-hidden flex flex-col items-center lg:items-stretch justify-between transition-all ${
                     isHighlighted
                       ? hasScheduled
                         ? 'bg-[#E0F2FE]/85 border-[#38BDF8]/45 hover:border-[#0284C7] cursor-pointer'
@@ -698,9 +739,9 @@ export function PlanningView({
                       : 'bg-white/60 border-[#D5E2EC]/75 hover:bg-white/90'
                   } ${isSelected ? 'ring-2 ring-[#0ABAB5]' : ''}`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="w-full flex items-center justify-center lg:justify-between gap-1">
                     <span
-                      className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums ${
+                      className={`h-7 w-7 min-w-[28px] shrink-0 rounded-full flex items-center justify-center text-xs font-bold tabular-nums ${
                         isToday
                           ? 'bg-[#0F172A] text-white'
                           : isHighlighted
@@ -712,7 +753,7 @@ export function PlanningView({
                     </span>
                     {dayPosts.length > 0 && (
                       <span
-                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${
+                        className={`hidden lg:inline-flex shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${
                           hasScheduled
                             ? 'bg-[#0284C7] text-white'
                             : 'bg-[#0F766E] text-white'
@@ -724,79 +765,107 @@ export function PlanningView({
                   </div>
 
                   {dayPosts.length > 0 && (
-                    <div className="flex items-center justify-between gap-1 pt-1">
-                      <div className="flex items-center gap-1">
-                        {uniquePlatforms.map((plat) => (
-                          <PlatformIcon key={plat} platform={plat} size={14} />
+                    <>
+                      {/* Mobile & Tablet: compact dot strip (never overflows cell) */}
+                      <div className="lg:hidden flex items-center justify-center gap-1 pb-0.5">
+                        {uniquePlatforms.slice(0, 3).map((plat) => (
+                          <span
+                            key={plat}
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor(plat)}`}
+                          />
                         ))}
                       </div>
-                      <span className="hidden md:inline text-[10px] font-semibold text-[#52637A] tabular-nums truncate">
-                        {new Date(dayPosts[0].scheduledAt!).toLocaleTimeString(
-                          locale === 'nl' ? 'nl-BE' : 'en-US',
-                          { hour: '2-digit', minute: '2-digit' }
-                        )}
-                      </span>
-                    </div>
+
+                      {/* Desktop: full platform icons & time */}
+                      <div className="hidden lg:flex items-center justify-between gap-1 pt-1 min-w-0">
+                        <div className="flex items-center gap-1 shrink-0">
+                          {uniquePlatforms.map((plat) => (
+                            <PlatformIcon key={plat} platform={plat} size={14} />
+                          ))}
+                        </div>
+                        <span
+                          suppressHydrationWarning
+                          className="hidden xl:inline text-[10px] font-semibold text-[#52637A] tabular-nums truncate"
+                        >
+                          {new Date(dayPosts[0].scheduledAt!).toLocaleTimeString(
+                            locale === 'nl' ? 'nl-BE' : 'en-US',
+                            { hour: '2-digit', minute: '2-digit' }
+                          )}
+                        </span>
+                      </div>
+                    </>
                   )}
                 </div>
               );
             })}
           </div>
 
-          {/* Floating Squared Card Overlay */}
+          {/* Floating Squared Card Overlay (Bottom-Sheet Modal on Mobile, Corner Hover Card on Desktop) */}
           {activeOverlayPost && activeDateKey && (
             <div
-              onMouseLeave={() => setActiveDateKey(null)}
-              className="animate-panel-pop mt-4 lg:mt-0 lg:absolute lg:right-6 lg:bottom-6 z-30 w-full max-w-[320px] shadow-[0_22px_48px_-16px_rgba(15,37,64,0.22)] rounded-2xl border border-[#D5E2EC] bg-white/92 backdrop-blur-xl p-2.5"
+              onClick={() => setActiveDateKey(null)}
+              className="fixed inset-0 z-50 bg-[#0F172A]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 pb-20 lg:static lg:inset-auto lg:bg-transparent lg:backdrop-blur-none lg:p-0 lg:block"
             >
-              <div className="flex items-center justify-between px-1.5 pb-2 text-xs font-semibold text-[#52637A]">
-                <span className="tabular-nums">{activeDateKey}</span>
-                <div className="flex items-center gap-1.5">
-                  {overlayPosts.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setOverlayPostIdx((i) => Math.max(0, i - 1))}
-                        disabled={safeOverlayIdx === 0}
-                        className="p-1 rounded-lg border border-[#D5E2EC] disabled:opacity-40 cursor-pointer"
-                      >
-                        <ChevronLeft className="h-3 w-3" strokeWidth={1.5} />
-                      </button>
-                      <span className="tabular-nums text-[11px]">
-                        {safeOverlayIdx + 1}/{overlayPosts.length}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOverlayPostIdx((i) => Math.min(overlayPosts.length - 1, i + 1))
-                        }
-                        disabled={safeOverlayIdx === overlayPosts.length - 1}
-                        className="p-1 rounded-lg border border-[#D5E2EC] disabled:opacity-40 cursor-pointer"
-                      >
-                        <ChevronRight className="h-3 w-3" strokeWidth={1.5} />
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setActiveDateKey(null)}
-                    className="px-2 py-0.5 rounded-lg bg-[#E8F1F6] hover:bg-black/[0.08] text-[#0F172A] cursor-pointer"
-                  >
-                    ×
-                  </button>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                onMouseLeave={() => {
+                  if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                    setActiveDateKey(null);
+                  }
+                }}
+                className="animate-panel-pop w-full max-w-[360px] max-h-[82vh] overflow-y-auto lg:max-w-[320px] lg:max-h-none lg:overflow-visible lg:absolute lg:right-6 lg:bottom-6 z-30 shadow-[0_24px_54px_-14px_rgba(15,23,42,0.32)] rounded-2xl border border-[#D5E2EC] bg-white/96 backdrop-blur-xl p-3"
+              >
+                <div className="lg:hidden mx-auto mb-2 h-1 w-10 rounded-full bg-slate-300" />
+                <div className="flex items-center justify-between px-1.5 pb-2 text-xs font-semibold text-[#52637A]">
+                  <span className="tabular-nums">{activeDateKey}</span>
+                  <div className="flex items-center gap-1.5">
+                    {overlayPosts.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setOverlayPostIdx((i) => Math.max(0, i - 1))}
+                          disabled={safeOverlayIdx === 0}
+                          className="p-1 rounded-lg border border-[#D5E2EC] disabled:opacity-40 cursor-pointer"
+                        >
+                          <ChevronLeft className="h-3 w-3" strokeWidth={1.5} />
+                        </button>
+                        <span className="tabular-nums text-[11px]">
+                          {safeOverlayIdx + 1}/{overlayPosts.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOverlayPostIdx((i) => Math.min(overlayPosts.length - 1, i + 1))
+                          }
+                          disabled={safeOverlayIdx === overlayPosts.length - 1}
+                          className="p-1 rounded-lg border border-[#D5E2EC] disabled:opacity-40 cursor-pointer"
+                        >
+                          <ChevronRight className="h-3 w-3" strokeWidth={1.5} />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveDateKey(null)}
+                      aria-label="Close overlay"
+                      className="px-2 py-0.5 rounded-lg bg-[#E8F1F6] hover:bg-black/[0.08] text-[#0F172A] cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </div>
                 </div>
+                <StudioPostCard
+                  post={activeOverlayPost}
+                  locale={locale}
+                  nowMs={nowMs}
+                  dispatchingId={dispatchingId}
+                  onDeletePost={onDeletePost}
+                  onDispatchPost={onDispatchPost}
+                  onReschedulePost={onReschedulePost}
+                  onEditDraft={onEditDraft}
+                  compact
+                />
               </div>
-              <StudioPostCard
-                post={activeOverlayPost}
-                locale={locale}
-                nowMs={nowMs}
-                dispatchingId={dispatchingId}
-                onDeletePost={onDeletePost}
-                onDispatchPost={onDispatchPost}
-                onReschedulePost={onReschedulePost}
-                onEditDraft={onEditDraft}
-                compact
-              />
             </div>
           )}
         </div>

@@ -205,6 +205,20 @@ body {
   }
 }
 
+@keyframes toastDrain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-toast-drain {
+  transform-origin: left;
+  animation: toastDrain 4.5s linear forwards;
+}
+
 .animate-upload-shimmer {
   animation: uploadShimmer 1.3s ease-in-out infinite;
 }
