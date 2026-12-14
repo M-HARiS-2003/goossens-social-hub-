@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import {
   Camera,
@@ -198,6 +199,21 @@ export function MachinesQrView({
     if (!selectedRequest) return null;
     return requests.find((r) => r.id === selectedRequest.id) || selectedRequest;
   }, [requests, selectedRequest]);
+
+  // Lock page scroll and close on Escape while Submission Detail modal is open
+  useEffect(() => {
+    if (!activeDetail) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedRequest(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [activeDetail]);
 
   const filteredRequests = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -877,174 +893,195 @@ export function MachinesQrView({
         </div>
       )}
 
-      {/* Detail Slide-Over / Modal when a Submission Row is Clicked */}
-      {activeDetail && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#0E0F12]/45 backdrop-blur-xs">
+      {/* Full-Viewport Centered Submission Detail Portal */}
+      {typeof document !== 'undefined' &&
+        activeDetail &&
+        createPortal(
           <div
-            className="fixed inset-0"
-            onClick={() => setSelectedRequest(null)}
-            aria-hidden="true"
-          />
-          <div className="animate-panel-pop relative z-10 w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-[#D5E2EC] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="px-5 py-4 bg-[#EFF6FA] border-b border-[#D5E2EC] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-                <span className="px-2.5 py-1 rounded-lg bg-[#E6F7F7] border border-[#99E2DF] text-xs font-bold text-[#0F172A] font-mono">
-                  {activeDetail.machineCode}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
-                    (
-                      REQUEST_TYPE_META[activeDetail.requestType] ||
-                      REQUEST_TYPE_META.breakdown
-                    ).badgeClass
-                  }`}
-                >
-                  {
-                    (
-                      REQUEST_TYPE_META[activeDetail.requestType] ||
-                      REQUEST_TYPE_META.breakdown
-                    )[locale]
-                  }
-                </span>
-                {activeDetail.operationalStatus === 'stopped' && (
-                  <span className="px-2 py-0.5 rounded-full border bg-red-50 text-red-700 border-red-200 text-[11px] font-bold">
-                    {OPERATIONAL_STATUS_META.stopped[locale]}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`#${activeDetail.referenceNo}`}
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4 sm:p-6"
+          >
+            <div
+              className="fixed inset-0 bg-[#0F172A]/40 backdrop-blur-[5px] animate-backdrop-fade"
+              onClick={() => setSelectedRequest(null)}
+              aria-hidden="true"
+            />
+            <div className="animate-panel-pop relative z-10 w-full max-w-xl max-h-[88vh] bg-white rounded-2xl border border-[#D5E2EC] shadow-[0_24px_64px_-16px_rgba(15,23,42,0.28)] flex flex-col overflow-hidden">
+              {/* Sticky Header */}
+              <div className="shrink-0 px-5 py-4 bg-[#F4F8FB] border-b border-[#D5E2EC] flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#E6F7F7] border border-[#99E2DF] text-xs font-bold text-[#0F172A] font-mono">
+                    {activeDetail.machineCode}
                   </span>
-                )}
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-[#0F172A] font-mono">
-                    #{activeDetail.referenceNo}
-                  </div>
-                  <div className="text-[11px] text-[#52637A] tabular-nums">
-                    {formatDate(activeDetail.createdAt, locale)}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedRequest(null)}
-                aria-label="Close submission detail"
-                className="p-1.5 rounded-lg text-[#52637A] hover:bg-white hover:text-[#0F172A] cursor-pointer transition-colors"
-              >
-                <X className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-            </div>
-
-            <div className="p-5 overflow-y-auto space-y-4 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6]">
-                  <div className="text-[11px] font-semibold text-[#52637A]">
-                    {locale === 'nl' ? 'Contactpersoon' : 'Name'}
-                  </div>
-                  <div className="font-semibold text-[#0F172A] mt-0.5">
-                    {activeDetail.contactName}
-                  </div>
-                </div>
-                <a
-                  href={`tel:${activeDetail.contactPhone.replace(/\s+/g, '')}`}
-                  className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6] hover:border-[#0ABAB5] transition-colors flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <div className="text-[11px] font-semibold text-[#52637A]">
-                      {locale === 'nl' ? 'Telefoon' : 'Phone'}
-                    </div>
-                    <div className="font-semibold text-[#0F766E] tabular-nums mt-0.5">
-                      {activeDetail.contactPhone}
-                    </div>
-                  </div>
-                  <Phone className="h-4 w-4 text-[#0F766E] shrink-0" strokeWidth={1.75} />
-                </a>
-                <div className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6]">
-                  <div className="text-[11px] font-semibold text-[#52637A]">
-                    {locale === 'nl' ? 'Bedrijf / Locatie' : 'Company / Location'}
-                  </div>
-                  <div className="font-semibold text-[#0F172A] mt-0.5">
-                    {activeDetail.companyLocation || '—'}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6]">
-                  <div className="text-[11px] font-semibold text-[#52637A]">
-                    {locale === 'nl' ? 'Urenstand' : 'Hour meter'}
-                  </div>
-                  <div className="font-semibold text-[#0F172A] tabular-nums mt-0.5">
-                    {activeDetail.hourMeter !== null
-                      ? `${activeDetail.hourMeter.toLocaleString('en-US')} ${
-                          locale === 'nl' ? 'u' : 'hrs'
-                        }`
-                      : '—'}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6]">
-                  <div className="text-[11px] font-semibold text-[#52637A]">
-                    {locale === 'nl' ? 'Merk & Categorie' : 'Brand & Category'}
-                  </div>
-                  <div className="font-semibold text-[#0F172A] mt-0.5">
-                    {(
-                      MACHINE_BRAND_LABELS[activeDetail.machineBrand] ||
-                      MACHINE_BRAND_LABELS.still
-                    )[locale]}{' '}
-                    ·{' '}
-                    {(
-                      MACHINE_CATEGORY_LABELS[activeDetail.machineCategory] ||
-                      MACHINE_CATEGORY_LABELS.forklift
-                    )[locale]}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6]">
-                  <div className="text-[11px] font-semibold text-[#52637A]">
-                    {locale === 'nl' ? 'Inzetbaarheid' : 'Machine state'}
-                  </div>
-                  <div
-                    className={`font-semibold mt-0.5 ${
-                      activeDetail.operationalStatus === 'stopped'
-                        ? 'text-red-700'
-                        : 'text-[#0F766E]'
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
+                      (
+                        REQUEST_TYPE_META[activeDetail.requestType] ||
+                        REQUEST_TYPE_META.breakdown
+                      ).badgeClass
                     }`}
                   >
-                    {(
-                      OPERATIONAL_STATUS_META[activeDetail.operationalStatus] ||
-                      OPERATIONAL_STATUS_META.usable
-                    )[locale]}
+                    {
+                      (
+                        REQUEST_TYPE_META[activeDetail.requestType] ||
+                        REQUEST_TYPE_META.breakdown
+                      )[locale]
+                    }
+                  </span>
+                  {activeDetail.operationalStatus === 'stopped' && (
+                    <span className="px-2 py-0.5 rounded-full border bg-red-50 text-red-700 border-red-200 text-[11px] font-bold">
+                      {OPERATIONAL_STATUS_META.stopped[locale]}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[#0F172A] font-mono">
+                      #{activeDetail.referenceNo}
+                    </div>
+                    <div className="text-[11px] text-[#52637A] tabular-nums">
+                      {formatDate(activeDetail.createdAt, locale)}
+                    </div>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRequest(null)}
+                  aria-label="Close submission detail"
+                  className="p-1.5 rounded-lg text-[#52637A] hover:bg-white hover:text-[#0F172A] cursor-pointer transition-colors shrink-0"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.75} />
+                </button>
               </div>
 
-              <div>
-                <div className="text-xs font-semibold text-[#52637A] mb-1.5">
-                  {locale === 'nl' ? 'Omschrijving' : 'Issue description'}
+              {/* Scrollable Complete Submission Details */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-sm">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6]">
+                    <div className="text-[11px] font-semibold text-[#52637A]">
+                      {locale === 'nl' ? 'Contactpersoon' : 'Name'}
+                    </div>
+                    <div className="font-semibold text-[#0F172A] mt-0.5 break-words">
+                      {activeDetail.contactName}
+                    </div>
+                  </div>
+                  <a
+                    href={`tel:${activeDetail.contactPhone.replace(/\s+/g, '')}`}
+                    className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6] hover:border-[#0ABAB5] transition-colors flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold text-[#52637A]">
+                        {locale === 'nl' ? 'Telefoon' : 'Phone'}
+                      </div>
+                      <div className="font-semibold text-[#0F766E] tabular-nums mt-0.5 truncate">
+                        {activeDetail.contactPhone}
+                      </div>
+                    </div>
+                    <Phone className="h-4 w-4 text-[#0F766E] shrink-0" strokeWidth={1.75} />
+                  </a>
+                  <div className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6]">
+                    <div className="text-[11px] font-semibold text-[#52637A]">
+                      {locale === 'nl' ? 'Bedrijf / Locatie' : 'Company / Location'}
+                    </div>
+                    <div className="font-semibold text-[#0F172A] mt-0.5 break-words">
+                      {activeDetail.companyLocation || '—'}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6]">
+                    <div className="text-[11px] font-semibold text-[#52637A]">
+                      {locale === 'nl' ? 'Machinenummer / serienummer' : 'Machine / serial #'}
+                    </div>
+                    <div className="font-semibold text-[#0F172A] font-mono mt-0.5 break-words">
+                      {activeDetail.machineCode}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6]">
+                    <div className="text-[11px] font-semibold text-[#52637A]">
+                      {locale === 'nl' ? 'Merk & Categorie' : 'Brand & Category'}
+                    </div>
+                    <div className="font-semibold text-[#0F172A] mt-0.5">
+                      {(
+                        MACHINE_BRAND_LABELS[activeDetail.machineBrand] ||
+                        MACHINE_BRAND_LABELS.still
+                      )[locale]}{' '}
+                      ·{' '}
+                      {(
+                        MACHINE_CATEGORY_LABELS[activeDetail.machineCategory] ||
+                        MACHINE_CATEGORY_LABELS.forklift
+                      )[locale]}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6]">
+                    <div className="text-[11px] font-semibold text-[#52637A]">
+                      {locale === 'nl' ? 'Urenstand' : 'Hour meter'}
+                    </div>
+                    <div className="font-semibold text-[#0F172A] tabular-nums mt-0.5">
+                      {activeDetail.hourMeter !== null
+                        ? `${activeDetail.hourMeter.toLocaleString('en-US')} ${
+                            locale === 'nl' ? 'u' : 'hrs'
+                          }`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2 p-3 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6] flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-semibold text-[#52637A]">
+                      {locale === 'nl' ? 'Inzetbaarheid' : 'Machine state'}
+                    </div>
+                    <div
+                      className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                        (
+                          OPERATIONAL_STATUS_META[activeDetail.operationalStatus] ||
+                          OPERATIONAL_STATUS_META.usable
+                        ).badgeClass
+                      }`}
+                    >
+                      {(
+                        OPERATIONAL_STATUS_META[activeDetail.operationalStatus] ||
+                        OPERATIONAL_STATUS_META.usable
+                      )[locale]}
+                    </div>
+                  </div>
                 </div>
-                <div className="p-3.5 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6] text-xs sm:text-sm text-[#0F172A] leading-relaxed whitespace-pre-wrap">
-                  {activeDetail.description || (locale === 'nl' ? 'Geen tekst opgegeven.' : 'No text provided.')}
-                </div>
-              </div>
 
-              {activeDetail.photoUrls.length > 0 && (
                 <div>
                   <div className="text-xs font-semibold text-[#52637A] mb-1.5">
-                    {locale === 'nl' ? 'Foto’s' : 'Photos'} ({activeDetail.photoUrls.length})
+                    {locale === 'nl' ? 'Omschrijving' : 'Issue description'}
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {activeDetail.photoUrls.map((url, idx) => (
-                      <a
-                        key={url}
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="group relative rounded-xl overflow-hidden border border-[#D5E2EC] bg-[#0E0F12] h-28 block"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={url}
-                          alt={`Submission photo ${idx + 1}`}
-                          className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform"
-                        />
-                      </a>
-                    ))}
+                  <div className="p-3.5 rounded-xl bg-[#F8FBFD] border border-[#E8F1F6] text-xs sm:text-sm text-[#0F172A] leading-relaxed whitespace-pre-wrap break-words">
+                    {activeDetail.description ||
+                      (locale === 'nl' ? 'Geen tekst opgegeven.' : 'No text provided.')}
                   </div>
                 </div>
-              )}
 
-              <div className="pt-2 border-t border-[#E8F1F6] flex flex-wrap items-center justify-between gap-3">
+                {activeDetail.photoUrls.length > 0 && (
+                  <div>
+                    <div className="text-xs font-semibold text-[#52637A] mb-1.5">
+                      {locale === 'nl' ? 'Foto’s' : 'Photos'} ({activeDetail.photoUrls.length})
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {activeDetail.photoUrls.map((url, idx) => (
+                        <a
+                          key={url}
+                          href={url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group relative rounded-xl overflow-hidden border border-[#D5E2EC] bg-[#0E0F12] h-32 block"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={url}
+                            alt={`Submission photo ${idx + 1}`}
+                            className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Sticky Footer */}
+              <div className="shrink-0 px-5 py-3.5 bg-[#F8FBFD] border-t border-[#E8F1F6] flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(['new', 'in_progress', 'resolved'] as ServiceRequestStatus[]).map((stKey) => {
                     const isCurrent = activeDetail.status === stKey;
@@ -1078,9 +1115,9 @@ export function MachinesQrView({
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

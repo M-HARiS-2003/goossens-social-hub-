@@ -230,7 +230,7 @@ body {
 }
 
 .animate-view-enter {
-  animation: viewEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: viewEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .animate-card-reveal {
