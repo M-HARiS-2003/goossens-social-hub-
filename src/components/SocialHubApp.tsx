@@ -113,7 +113,6 @@ export function SocialHubApp() {
   // Module 2 (Machines & QR) service requests state
   const [serviceRequests, setServiceRequests] = useState<ServiceRequestItem[]>([]);
   const [serviceRequestsLoading, setServiceRequestsLoading] = useState(false);
-  const [serviceRequestsStorageMode, setServiceRequestsStorageMode] = useState<'supabase' | 'local'>('local');
 
   // Channel connection status
   const [bufferConfigured, setBufferConfigured] = useState(false);
@@ -229,13 +228,9 @@ export function SocialHubApp() {
       const res = await fetch('/api/service-requests', { cache: 'no-store' });
       const data = await safeJson<{
         items?: ServiceRequestItem[];
-        storageMode?: 'supabase' | 'local';
       }>(res);
       if (Array.isArray(data.items)) {
         setServiceRequests(data.items);
-      }
-      if (data.storageMode === 'supabase' || data.storageMode === 'local') {
-        setServiceRequestsStorageMode(data.storageMode);
       }
     } catch {
       // Keep current requests on transient network error
@@ -902,7 +897,6 @@ export function SocialHubApp() {
                 onTabChange={setQrTab}
                 requests={serviceRequests}
                 loading={serviceRequestsLoading}
-                storageMode={serviceRequestsStorageMode}
                 onRefresh={() => void loadServiceRequests()}
                 onUpdateStatus={handleUpdateServiceStatus}
                 onDelete={handleDeleteServiceRequest}

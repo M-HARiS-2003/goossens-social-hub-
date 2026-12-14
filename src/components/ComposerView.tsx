@@ -649,17 +649,11 @@ export function ComposerView({
         setAiUsageLabel(`${data.usedThisMonth} / ${data.monthlyCap}`);
       }
 
-      const sourceTag =
-        data.source === 'gemini'
-          ? 'Gemini 3.5 Flash-Lite'
-          : data.source === 'cache'
-          ? 'Cache (0 tokens)'
-          : 'Template';
-
       onToast(
         locale === 'nl'
-          ? `Vlaamse teksten gegenereerd (${sourceTag}).`
-          : `Flemish captions generated (${sourceTag}).`
+          ? 'Vlaamse teksten gegenereerd.'
+          : 'Flemish captions generated.',
+        'success'
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'AI request failed');

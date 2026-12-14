@@ -34,7 +34,6 @@ interface MachinesQrViewProps {
   onTabChange: (tab: 'submissions' | 'qr') => void;
   requests: ServiceRequestItem[];
   loading: boolean;
-  storageMode: 'supabase' | 'local';
   onRefresh: () => void;
   onUpdateStatus: (id: string, status: ServiceRequestStatus) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -144,7 +143,6 @@ export function MachinesQrView({
   onTabChange,
   requests,
   loading,
-  storageMode,
   onRefresh,
   onUpdateStatus,
   onDelete,
@@ -153,10 +151,9 @@ export function MachinesQrView({
   const [selectedRequest, setSelectedRequest] = useState<ServiceRequestItem | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  // QR generator state (defaults to Universal /m for 1-QR-for-all-machines workflow)
+  // QR generator state (defaults to Universal /service for 1-QR-for-all-machines workflow)
   const [qrMode, setQrMode] = useState<'machine' | 'universal'>('universal');
   const [machineCode, setMachineCode] = useState('GH-0042');
-  const [urlEnv, setUrlEnv] = useState<'current' | 'production'>('current');
   const [currentOrigin, setCurrentOrigin] = useState(PRODUCTION_BASE_URL);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -168,7 +165,7 @@ export function MachinesQrView({
   }, []);
 
   const normalizedCode = machineCode.trim().toUpperCase().replace(/\s+/g, '-');
-  const baseUrl = urlEnv === 'current' ? currentOrigin : PRODUCTION_BASE_URL;
+  const baseUrl = currentOrigin;
   const targetPath =
     qrMode === 'machine' && normalizedCode
       ? `/m/${encodeURIComponent(normalizedCode)}`
@@ -388,14 +385,6 @@ export function MachinesQrView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/85 border border-[#D5E2EC] text-[#52637A]">
-            {storageMode === 'supabase'
-              ? 'Supabase DB'
-              : locale === 'nl'
-              ? 'Lokale staging'
-              : 'Local staging'}
-          </span>
-
           <div className="inline-flex bg-[#E8F1F6] border border-[#D5E2EC] rounded-xl p-1">
             <button
               type="button"
@@ -431,7 +420,7 @@ export function MachinesQrView({
             rel="noopener noreferrer"
             className="min-h-[40px] px-3.5 rounded-xl border border-[#D5E2EC] bg-white hover:bg-[#E8F1F6] text-xs font-semibold text-[#0F172A] inline-flex items-center gap-1.5 transition-colors"
           >
-            <span>{locale === 'nl' ? 'Testformulier' : 'Open test form'}</span>
+            <span>{locale === 'nl' ? 'Formulier openen' : 'Open form'}</span>
             <ExternalLink className="h-3.5 w-3.5 text-[#52637A]" strokeWidth={1.75} />
           </a>
 
@@ -756,37 +745,11 @@ export function MachinesQrView({
               </div>
             )}
 
-            {/* Target URL Display & Base Selector */}
+            {/* Target URL Display */}
             <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="text-xs font-semibold text-[#52637A]">
-                  {locale === 'nl' ? 'Permanente QR-link' : 'Permanent QR URL'}
-                </span>
-                <div className="inline-flex rounded-lg bg-[#E8F1F6] p-0.5 border border-[#D5E2EC] text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setUrlEnv('current')}
-                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
-                      urlEnv === 'current'
-                        ? 'bg-white text-[#0F172A] shadow-2xs'
-                        : 'text-[#52637A]'
-                    }`}
-                  >
-                    {locale === 'nl' ? 'Huidige URL' : 'Current'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setUrlEnv('production')}
-                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
-                      urlEnv === 'production'
-                        ? 'bg-white text-[#0F172A] shadow-2xs'
-                        : 'text-[#52637A]'
-                    }`}
-                  >
-                    Live
-                  </button>
-                </div>
-              </div>
+              <span className="block text-xs font-semibold text-[#52637A] mb-1.5">
+                {locale === 'nl' ? 'Permanente QR-link' : 'Permanent QR URL'}
+              </span>
 
               <div className="flex items-center gap-2">
                 <input

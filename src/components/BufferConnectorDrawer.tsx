@@ -112,15 +112,12 @@ export function BufferConnectorDrawer({
             </div>
 
             {!configured && (
-              <div className="mt-3 text-xs text-slate-700 space-y-2">
-                <p>{t.instructions}</p>
-                <pre className="p-2.5 rounded-xl bg-[#0E0F12] text-gray-100 overflow-x-auto text-[11px]">
-{`BUFFER_API_KEY=your_buffer_key_here
-BUFFER_ORGANIZATION_ID=optional
-BUFFER_LINKEDIN_CHANNEL_ID=optional
-BUFFER_FACEBOOK_CHANNEL_ID=optional
-BUFFER_INSTAGRAM_CHANNEL_ID=optional`}
-                </pre>
+              <div className="mt-3 text-xs text-slate-700">
+                <p>
+                  {locale === 'nl'
+                    ? 'Neem contact op met uw beheerder om de kanaalkoppeling te activeren.'
+                    : 'Contact your administrator to activate channel connections.'}
+                </p>
               </div>
             )}
 
