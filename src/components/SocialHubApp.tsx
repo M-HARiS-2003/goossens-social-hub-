@@ -17,6 +17,10 @@ import {
   type ViewId,
 } from '@/lib/i18n';
 import type { BufferChannelInfo, PostAnalyticsItem } from '@/lib/publishers/types';
+import type {
+  ServiceRequestItem,
+  ServiceRequestStatus,
+} from '@/lib/service-requests/types';
 import { AnalyticsView } from './AnalyticsView';
 import { BufferConnectorDrawer } from './BufferConnectorDrawer';
 import {
@@ -26,6 +30,7 @@ import {
 } from '@/lib/media-rules';
 import { ComposerView } from './ComposerView';
 import { type ActiveUploadState } from './FileUploadProgressCard';
+import { MachinesQrView } from './MachinesQrView';
 import { MediaView } from './MediaView';
 import { PlanningView } from './PlanningView';
 import { Sidebar } from './Sidebar';
@@ -97,11 +102,18 @@ async function safeJson<T>(res: Response): Promise<T & { _rawError?: string }> {
 
 export function SocialHubApp() {
   const [locale, setLocale] = useState<Locale>('nl');
+  const [workspace, setWorkspace] = useState<'social' | 'machines'>('social');
+  const [qrTab, setQrTab] = useState<'submissions' | 'qr'>('submissions');
   const [activeView, setActiveView] = useState<ViewId>('compose');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [planningMode, setPlanningMode] = useState<'list' | 'calendar'>('list');
   const [planningFilter, setPlanningFilter] = useState<'all' | 'scheduled' | 'draft'>('all');
   const [connectorOpen, setConnectorOpen] = useState(false);
+
+  // Module 2 (Machines & QR) service requests state
+  const [serviceRequests, setServiceRequests] = useState<ServiceRequestItem[]>([]);
+  const [serviceRequestsLoading, setServiceRequestsLoading] = useState(false);
+  const [serviceRequestsStorageMode, setServiceRequestsStorageMode] = useState<'supabase' | 'local'>('local');
 
   // Channel connection status
   const [bufferConfigured, setBufferConfigured] = useState(false);
@@ -211,10 +223,38 @@ export function SocialHubApp() {
     }
   }, []);
 
+  const loadServiceRequests = useCallback(async () => {
+    setServiceRequestsLoading(true);
+    try {
+      const res = await fetch('/api/service-requests', { cache: 'no-store' });
+      const data = await safeJson<{
+        items?: ServiceRequestItem[];
+        storageMode?: 'supabase' | 'local';
+      }>(res);
+      if (Array.isArray(data.items)) {
+        setServiceRequests(data.items);
+      }
+      if (data.storageMode === 'supabase' || data.storageMode === 'local') {
+        setServiceRequestsStorageMode(data.storageMode);
+      }
+    } catch {
+      // Keep current requests on transient network error
+    } finally {
+      setServiceRequestsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void refreshBufferStatus();
     void loadSupabaseData();
-  }, [refreshBufferStatus, loadSupabaseData]);
+    void loadServiceRequests();
+  }, [refreshBufferStatus, loadSupabaseData, loadServiceRequests]);
+
+  useEffect(() => {
+    if (workspace === 'machines') {
+      void loadServiceRequests();
+    }
+  }, [workspace, loadServiceRequests]);
 
   useEffect(() => {
     document.documentElement.lang = locale === 'nl' ? 'nl-BE' : 'en';
@@ -568,6 +608,43 @@ export function SocialHubApp() {
     );
   }
 
+  async function handleUpdateServiceStatus(id: string, status: ServiceRequestStatus) {
+    try {
+      const res = await fetch(`/api/service-requests/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const data = await safeJson<{ item?: ServiceRequestItem; error?: string }>(res);
+      if (!res.ok || !data.item) {
+        throw new Error(data.error || data._rawError || 'Update failed');
+      }
+      setServiceRequests((prev) =>
+        prev.map((item) => (item.id === id ? data.item! : item))
+      );
+      showToast(locale === 'nl' ? 'Status bijgewerkt.' : 'Status updated.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Status update failed', 'error');
+    }
+  }
+
+  async function handleDeleteServiceRequest(id: string) {
+    const prev = serviceRequests;
+    setServiceRequests((cur) => cur.filter((r) => r.id !== id));
+    try {
+      const res = await fetch(`/api/service-requests/${id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        setServiceRequests(prev);
+        showToast(locale === 'nl' ? 'Verwijderen mislukt.' : 'Delete failed.', 'error');
+        return;
+      }
+      showToast(locale === 'nl' ? 'Melding verwijderd.' : 'Submission deleted.', 'info');
+    } catch {
+      setServiceRequests(prev);
+      showToast(locale === 'nl' ? 'Verwijderen mislukt.' : 'Delete failed.', 'error');
+    }
+  }
+
   const clearEditingDraft = useCallback(() => {
     setEditingDraft(null);
   }, []);
@@ -594,6 +671,15 @@ export function SocialHubApp() {
   );
 
   const breadcrumbTitle = useMemo(() => {
+    if (workspace === 'machines') {
+      return qrTab === 'qr'
+        ? locale === 'nl'
+          ? 'Machines & QR · QR-code'
+          : 'Machines & QR · QR Code'
+        : locale === 'nl'
+        ? 'Machines & QR · Meldingen'
+        : 'Machines & QR · Submissions';
+    }
     const nav = COPY[locale].nav;
     if (activeView === 'compose') return nav.compose;
     if (activeView === 'media') return nav.media;
@@ -601,13 +687,18 @@ export function SocialHubApp() {
     if (planningMode === 'calendar') return `${nav.planning} · ${COPY[locale].planning.calendar}`;
     if (planningFilter === 'draft') return `${nav.planning} · ${COPY[locale].planning.groups.draft}`;
     return nav.planning;
-  }, [activeView, locale, planningMode, planningFilter]);
+  }, [workspace, qrTab, activeView, locale, planningMode, planningFilter]);
 
   return (
     <div className="min-h-screen flex text-[#0F172A]">
       <Sidebar
         isOpen={sidebarOpen}
         locale={locale}
+        workspace={workspace}
+        onSelectWorkspace={setWorkspace}
+        qrTab={qrTab}
+        onSelectQrTab={setQrTab}
+        submissionCount={serviceRequests.length}
         activeView={activeView}
         planningMode={planningMode}
         planningFilter={planningFilter}
@@ -621,7 +712,7 @@ export function SocialHubApp() {
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Mobile Full Dark Header (#0E0F12) */}
-        <header className="md:hidden bg-[#0E0F12] text-white px-4 py-3 border-b border-[#1F222A] flex items-center justify-between gap-3 sticky top-0 z-20 shrink-0">
+        <header className="md:hidden bg-[#0E0F12] text-white px-4 py-3 border-b border-[#1F222A] flex items-center justify-between gap-2 sticky top-0 z-20 shrink-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/brand/goossens-logo-white.png"
@@ -630,6 +721,27 @@ export function SocialHubApp() {
           />
 
           <div className="flex items-center gap-2 shrink-0">
+            <div translate="no" className="inline-flex rounded-lg bg-[#15171E] p-0.5 border border-[#262A36]">
+              <button
+                type="button"
+                onClick={() => setWorkspace('social')}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                  workspace === 'social' ? 'bg-[#1F232D] text-white' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                Social
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspace('machines')}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                  workspace === 'machines' ? 'bg-[#1F232D] text-white' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                QR
+              </button>
+            </div>
+
             <div translate="no" className="inline-flex rounded-lg bg-[#15171E] p-0.5 border border-[#262A36]">
               <button
                 type="button"
@@ -705,8 +817,8 @@ export function SocialHubApp() {
         </header>
 
         <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 pb-24 md:pb-12 max-w-[1260px] w-full mx-auto">
-          {/* Keep ComposerView mounted so switching to Media Library & back never loses work */}
-          <div className={activeView === 'compose' ? 'animate-view-enter' : 'hidden'}>
+          {/* Keep ComposerView mounted so switching to Media Library / Workspace & back never loses work */}
+          <div className={workspace === 'social' && activeView === 'compose' ? 'animate-view-enter' : 'hidden'}>
             <ComposerView
               locale={locale}
               initialDraft={editingDraft}
@@ -724,7 +836,7 @@ export function SocialHubApp() {
             />
           </div>
 
-          {activeView === 'planning' && (
+          {workspace === 'social' && activeView === 'planning' && (
             <div key="planning" className="animate-view-enter">
               <PlanningView
                 locale={locale}
@@ -742,7 +854,7 @@ export function SocialHubApp() {
             </div>
           )}
 
-          {activeView === 'media' && (
+          {workspace === 'social' && activeView === 'media' && (
             <div key="media" className="animate-view-enter">
               <MediaView
                 locale={locale}
@@ -768,7 +880,7 @@ export function SocialHubApp() {
             </div>
           )}
 
-          {activeView === 'analytics' && (
+          {workspace === 'social' && activeView === 'analytics' && (
             <div key="analytics" className="animate-view-enter">
               <AnalyticsView
                 locale={locale}
@@ -778,6 +890,22 @@ export function SocialHubApp() {
                 error={analyticsError}
                 onRefresh={() => void loadAnalytics()}
                 onOpenConnector={() => setConnectorOpen(true)}
+              />
+            </div>
+          )}
+
+          {workspace === 'machines' && (
+            <div key="machines" className="animate-view-enter">
+              <MachinesQrView
+                locale={locale}
+                activeTab={qrTab}
+                onTabChange={setQrTab}
+                requests={serviceRequests}
+                loading={serviceRequestsLoading}
+                storageMode={serviceRequestsStorageMode}
+                onRefresh={() => void loadServiceRequests()}
+                onUpdateStatus={handleUpdateServiceStatus}
+                onDelete={handleDeleteServiceRequest}
               />
             </div>
           )}
